@@ -22,7 +22,6 @@ import (
 
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
-	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/workerpool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -163,7 +162,7 @@ func (ar *profileAccountRepository) PersonProfilesWithoutAccount(
 	limit int,
 ) ([]*models.Profile, error) {
 	var out []*models.Profile
-	err := ar.Pool().DB(security.SkipTenancyChecksOnClaims(ctx), true).
+	err := ar.Pool().DB(unscoped(ctx), true).
 		Model(&models.Profile{}).
 		Where("profile_type_id = ? AND id > ?", profileTypeID, afterID).
 		Where(`NOT EXISTS (SELECT 1 FROM profile_accounts a

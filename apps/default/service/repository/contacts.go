@@ -6,7 +6,6 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
-	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/workerpool"
 
 	"github.com/antinvestor/service-profile/apps/default/service/models"
@@ -44,7 +43,7 @@ func (cr *contactRepository) VerificationAttemptSave(ctx context.Context, attemp
 
 func (cr *contactRepository) GetByProfileID(ctx context.Context, profileID string) ([]*models.Contact, error) {
 	// Contacts are looked up cross-tenant (e.g. building profile API responses).
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	contactList := make([]*models.Contact, 0)
 	err := cr.Pool().DB(unscopedCtx, true).Where("profile_id = ?", profileID).Find(&contactList).Error
 	return contactList, err
@@ -55,7 +54,7 @@ func (cr *contactRepository) GetByProfileID(ctx context.Context, profileID strin
 // visible. The replica-backed BaseRepository.GetByID can miss it under
 // replica lag / before the request transaction commits.
 func (cr *contactRepository) GetByIDFromPrimary(ctx context.Context, id string) (*models.Contact, error) {
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	contact := &models.Contact{}
 	err := cr.Pool().DB(unscopedCtx, false).First(contact, "id = ?", id).Error
 	return contact, err
@@ -67,7 +66,7 @@ func (cr *contactRepository) GetByIDs(ctx context.Context, ids []string) ([]*mod
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	var list []*models.Contact
 	err := cr.Pool().DB(unscopedCtx, true).Where("id IN ?", ids).Find(&list).Error
 	return list, err
@@ -79,7 +78,7 @@ func (cr *contactRepository) GetByLookupToken(
 ) ([]*models.Contact, error) {
 	// Contact lookups by token are cross-tenant (the same contact detail
 	// should resolve regardless of the caller's tenant).
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	var contactList []*models.Contact
 
 	if err := cr.Pool().

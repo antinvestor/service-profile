@@ -5,7 +5,6 @@ import (
 
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
-	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/workerpool"
 
 	"github.com/antinvestor/service-profile/apps/default/service/models"
@@ -40,7 +39,7 @@ func (r *propertyEntryRepository) LatestGlobalByProfile(
 	ctx context.Context,
 	profileID string,
 ) ([]*models.PropertyEntry, error) {
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	var entries []*models.PropertyEntry
 	err := r.Pool().DB(unscopedCtx, true).
 		Raw(`SELECT DISTINCT ON (key) * FROM property_entries
@@ -55,7 +54,7 @@ func (r *propertyEntryRepository) LatestScopedByProfileAndPartition(
 	ctx context.Context,
 	profileID, partitionID string,
 ) ([]*models.PropertyEntry, error) {
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	var entries []*models.PropertyEntry
 	err := r.Pool().DB(unscopedCtx, true).
 		Raw(`SELECT DISTINCT ON (key) * FROM property_entries
@@ -71,7 +70,7 @@ func (r *propertyEntryRepository) HistoryByKey(
 	ctx context.Context,
 	profileID, key, callerTenantID string,
 ) ([]*models.PropertyEntry, error) {
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	var entries []*models.PropertyEntry
 	err := r.Pool().DB(unscopedCtx, true).
 		Where("profile_id = ? AND key = ? AND (scoped = FALSE OR tenant_id = ?) AND deleted_at IS NULL",

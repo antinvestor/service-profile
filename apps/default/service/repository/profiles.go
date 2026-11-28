@@ -8,7 +8,6 @@ import (
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
-	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/workerpool"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -34,7 +33,7 @@ func (pr *profileRepository) GetTypeByID(ctx context.Context, profileTypeID stri
 	profileType := &models.ProfileType{}
 	// Profile types are global seed data with NULL partition/tenant columns.
 	// Skip tenancy checks so the query isn't scoped to a specific partition.
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	err := pr.Pool().DB(unscopedCtx, true).First(profileType, "id = ?", profileTypeID).Error
 	return profileType, err
 }
@@ -47,7 +46,7 @@ func (pr *profileRepository) GetTypeByUID(
 	profileTypeM := &models.ProfileType{}
 	// Profile types are global seed data with NULL partition/tenant columns.
 	// Skip tenancy checks so the query isn't scoped to a specific partition.
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	err := pr.Pool().DB(unscopedCtx, true).First(profileTypeM, "uid = ?", profileTypeUID).Error
 	return profileTypeM, err
 }
@@ -55,7 +54,7 @@ func (pr *profileRepository) GetTypeByUID(
 func (pr *profileRepository) GetByID(ctx context.Context, id string) (*models.Profile, error) {
 	// Profiles are accessed cross-tenant (e.g. reading back a just-created profile,
 	// or looking up profiles by contact across tenants). Skip tenancy scoping.
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	profile := &models.Profile{}
 	err := pr.Pool().DB(unscopedCtx, true).Preload(clause.Associations).First(profile, "id = ?", id).Error
 	return profile, err
@@ -63,14 +62,14 @@ func (pr *profileRepository) GetByID(ctx context.Context, id string) (*models.Pr
 
 func (pr *profileRepository) GetByHandle(ctx context.Context, handle string) (*models.Profile, error) {
 	// Handles are unique across tenants, so the lookup is too (see GetByID).
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	profile := &models.Profile{}
 	err := pr.Pool().DB(unscopedCtx, true).Preload(clause.Associations).First(profile, "handle = ?", handle).Error
 	return profile, err
 }
 
 func (pr *profileRepository) HandleTaken(ctx context.Context, handle string) (bool, error) {
-	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	unscopedCtx := unscoped(ctx)
 	var count int64
 	err := pr.Pool().DB(unscopedCtx, true).Unscoped().Model(&models.Profile{}).
 		Where("handle = ?", handle).Limit(1).Count(&count).Error
