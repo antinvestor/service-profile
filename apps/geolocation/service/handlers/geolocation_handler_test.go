@@ -313,6 +313,74 @@ func (s *HandlerSuite) TestGeolocationServerAuthorization() {
 	})
 }
 
+// TestCrossSubjectReadsUseManifestPermissions exercises the self-bypass RPCs
+// against Keto loaded with the production OPL. Reading another subject's data
+// must be decided by the permission the proto manifest declares for the RPC:
+// a caller without it gets PermissionDenied (not Internal), a caller holding
+// it through a role is allowed, and reading one's own data needs no role.
+func (s *HandlerSuite) TestCrossSubjectReadsUseManifestPermissions() {
+	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		baseCtx, svc := s.CreateService(t, dep)
+		server := newHandlerStack(baseCtx, svc).GeoServer
+
+		const (
+			target   = "profile-tracked"
+			outsider = "profile-no-role"
+			viewer   = "profile-viewer"
+		)
+		for _, id := range []string{target, outsider, viewer} {
+			s.SeedTenantAccess(baseCtx, svc, handlerTenantID, handlerPartitionID, id)
+		}
+		s.SeedTenantRole(baseCtx, svc, handlerTenantID, handlerPartitionID, viewer, "viewer")
+
+		calls := map[string]func(ctx context.Context, subjectID string) error{
+			"GetTrack": func(ctx context.Context, subjectID string) error {
+				_, err := server.GetTrack(ctx, &geolocationv1.GetTrackRequest{SubjectId: subjectID, Limit: 5})
+				return err
+			},
+			"GetSubjectEvents": func(ctx context.Context, subjectID string) error {
+				_, err := server.GetSubjectEvents(
+					ctx,
+					&geolocationv1.GetSubjectEventsRequest{SubjectId: subjectID, Limit: 5},
+				)
+				return err
+			},
+			"GetSubjectRouteAssignments": func(ctx context.Context, subjectID string) error {
+				_, err := server.GetSubjectRouteAssignments(
+					ctx,
+					&geolocationv1.GetSubjectRouteAssignmentsRequest{SubjectId: subjectID},
+				)
+				return err
+			},
+			"GetNearbySubjects": func(ctx context.Context, subjectID string) error {
+				_, err := server.GetNearbySubjects(
+					ctx,
+					&geolocationv1.GetNearbySubjectsRequest{SubjectId: subjectID, RadiusMeters: 100, Limit: 5},
+				)
+				return err
+			},
+		}
+
+		for name, call := range calls {
+			t.Run(name+"/other subject without permission is denied", func(t *testing.T) {
+				err := call(s.scopedContext(baseCtx, outsider), target)
+				require.Error(t, err)
+				require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+			})
+			t.Run(name+"/other subject with role permission is allowed", func(t *testing.T) {
+				err := call(s.scopedContext(baseCtx, viewer), target)
+				require.NotEqual(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+				require.NotEqual(t, connect.CodeInternal, connect.CodeOf(err), "got %v", err)
+			})
+			t.Run(name+"/own data needs no role", func(t *testing.T) {
+				err := call(s.scopedContext(baseCtx, outsider), outsider)
+				require.NotEqual(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+				require.NotEqual(t, connect.CodeInternal, connect.CodeOf(err), "got %v", err)
+			})
+		}
+	})
+}
+
 func (s *HandlerSuite) TestGeolocationServerErrorPaths() {
 	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
 		baseCtx, svc := s.CreateService(t, dep)

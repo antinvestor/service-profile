@@ -11,6 +11,10 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+
+	"buf.build/gen/go/antinvestor/geolocation/connectrpc/go/v2/geolocation/v1/geolocationv1connect"
+
+	"github.com/antinvestor/service-profile/opl"
 )
 
 func TestCleanErrAndValidationHelpers(t *testing.T) {
@@ -82,4 +86,33 @@ func TestRateLimiterHelpers(t *testing.T) {
 	req.RemoteAddr = "198.51.100.9:1234"
 	req.Header.Set("X-Forwarded-For", "192.0.2.10")
 	require.Equal(t, "198.51.100.9", rl.extractClientIP(req))
+}
+
+// TestInlinePermissionChecksAreDeclaredInOPL guards against an inline check
+// naming a permission that the proto manifest or the generated OPL lacks:
+// Keto rejects an unknown relation, which surfaces as Internal instead of
+// PermissionDenied.
+func TestInlinePermissionChecksAreDeclaredInOPL(t *testing.T) {
+	t.Parallel()
+
+	inline := []string{
+		geolocationv1connect.GeolocationServiceIngestLocationsProcedure,
+		geolocationv1connect.GeolocationServiceCreateAreaProcedure,
+		geolocationv1connect.GeolocationServiceGetSubjectRouteAssignmentsProcedure,
+		geolocationv1connect.GeolocationServiceGetTrackProcedure,
+		geolocationv1connect.GeolocationServiceGetSubjectEventsProcedure,
+		geolocationv1connect.GeolocationServiceGetNearbySubjectsProcedure,
+	}
+	for _, procedure := range inline {
+		perms := procedurePermissions[procedure]
+		require.NotEmpty(t, perms, "%s declares no permissions", procedure)
+		for _, perm := range perms {
+			require.Contains(t, opl.Geolocation, "\n    "+perm+": (ctx: Context)",
+				"%s requires %q which the service_geolocation OPL does not permit", procedure, perm)
+		}
+	}
+
+	server := &GeolocationServer{}
+	err := server.requirePermissions(context.Background(), "/geolocation.v1.GeolocationService/Unknown")
+	require.Equal(t, connect.CodeInternal, connect.CodeOf(err), "undeclared procedure must fail closed")
 }
