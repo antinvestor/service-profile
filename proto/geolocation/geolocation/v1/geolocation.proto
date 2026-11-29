@@ -329,12 +329,20 @@ service GeolocationService {
       "location_ingest",
       "area_view",
       "area_manage",
+      "route_definition_view",
       "route_view",
       "route_manage",
       "track_view",
       "nearby_view",
       "area_subjects_view"
     ]
+    // Permissions that read or write another subject's location data
+    // (location_ingest for another subject, track_view, route_view,
+    // nearby_view, area_subjects_view) are held only by owner, admin and
+    // service. A subject ingesting its own points or reading its own track,
+    // events and route assignments is allowed by the handler's self-access
+    // check, not by a role. Areas and route definitions carry no user data,
+    // so every partition role may view them.
     role_bindings: [
       {
         role: ROLE_OWNER
@@ -342,6 +350,7 @@ service GeolocationService {
           "location_ingest",
           "area_view",
           "area_manage",
+          "route_definition_view",
           "route_view",
           "route_manage",
           "track_view",
@@ -355,6 +364,7 @@ service GeolocationService {
           "location_ingest",
           "area_view",
           "area_manage",
+          "route_definition_view",
           "route_view",
           "route_manage",
           "track_view",
@@ -363,27 +373,24 @@ service GeolocationService {
         ]
       },
       {
-        // Track, nearby-subject, area-subject, route and subject-event reads
-        // expose other users' location data, so only owner/admin (and
-        // service) hold track_view, nearby_view, route_view and
-        // area_subjects_view. A subject reading its own track, events and
-        // route assignments is allowed by the handler's self-access check.
         role: ROLE_OPERATOR
         permissions: [
-          "location_ingest",
-          "area_view"
+          "area_view",
+          "route_definition_view"
         ]
       },
       {
         role: ROLE_VIEWER
-        permissions: ["area_view"]
+        permissions: [
+          "area_view",
+          "route_definition_view"
+        ]
       },
       {
-        // Partition members may send their own location and view areas.
         role: ROLE_MEMBER
         permissions: [
-          "location_ingest",
-          "area_view"
+          "area_view",
+          "route_definition_view"
         ]
       },
       {
@@ -392,6 +399,7 @@ service GeolocationService {
           "location_ingest",
           "area_view",
           "area_manage",
+          "route_definition_view",
           "route_view",
           "route_manage",
           "track_view",
@@ -441,7 +449,7 @@ service GeolocationService {
   }
   rpc GetRoute(GetRouteRequest) returns (GetRouteResponse) {
     option (common.v1.method_permissions) = {
-      permissions: ["route_view"]
+      permissions: ["route_definition_view"]
     };
   }
   rpc UpdateRoute(UpdateRouteRequest) returns (UpdateRouteResponse) {
@@ -456,7 +464,7 @@ service GeolocationService {
   }
   rpc SearchRoutes(SearchRoutesRequest) returns (SearchRoutesResponse) {
     option (common.v1.method_permissions) = {
-      permissions: ["route_view"]
+      permissions: ["route_definition_view"]
     };
   }
 
@@ -500,7 +508,7 @@ service GeolocationService {
   }
   rpc GetNearbyAreas(GetNearbyAreasRequest) returns (GetNearbyAreasResponse) {
     option (common.v1.method_permissions) = {
-      permissions: ["nearby_view"]
+      permissions: ["area_view"]
     };
   }
 }

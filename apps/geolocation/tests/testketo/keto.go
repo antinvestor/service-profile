@@ -16,7 +16,7 @@ import (
 
 const (
 	// ImageName is the Ory Keto image used for test containers.
-	ImageName = "oryd/keto:latest"
+	ImageName = "oryd/keto:v26.2.0"
 
 	ketoConfiguration = `
 limit:

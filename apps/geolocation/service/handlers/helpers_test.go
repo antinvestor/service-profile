@@ -121,8 +121,10 @@ func TestInlinePermissionChecksAreDeclaredInOPL(t *testing.T) {
 
 // TestCrossSubjectReadPermissionsAreAdminOnly pins the role bindings for the
 // permissions that expose another subject's location data: only owner, admin
-// and service may hold them through a role. It also pins the RPCs that list
-// other subjects to those permissions.
+// and service may hold them through a role. location_ingest is included
+// because a caller needs it only to write points under another subject's id
+// (self-ingest skips the check). It also pins which permission each read RPC
+// declares, so data-free reads stay on area_view / route_definition_view.
 func TestCrossSubjectReadPermissionsAreAdminOnly(t *testing.T) {
 	t.Parallel()
 
@@ -130,8 +132,16 @@ func TestCrossSubjectReadPermissionsAreAdminOnly(t *testing.T) {
 		procedurePermissions[geolocationv1connect.GeolocationServiceGetNearbySubjectsProcedure])
 	require.Equal(t, []string{"area_subjects_view"},
 		procedurePermissions[geolocationv1connect.GeolocationServiceGetAreaSubjectsProcedure])
+	require.Equal(t, []string{"area_view"},
+		procedurePermissions[geolocationv1connect.GeolocationServiceGetNearbyAreasProcedure])
+	require.Equal(t, []string{"route_definition_view"},
+		procedurePermissions[geolocationv1connect.GeolocationServiceGetRouteProcedure])
+	require.Equal(t, []string{"route_definition_view"},
+		procedurePermissions[geolocationv1connect.GeolocationServiceSearchRoutesProcedure])
 
-	for _, perm := range []string{"track_view", "nearby_view", "route_view", "area_subjects_view"} {
+	for _, perm := range []string{
+		"track_view", "nearby_view", "route_view", "area_subjects_view", "location_ingest",
+	} {
 		start := strings.Index(opl.Geolocation, "\n    "+perm+": (ctx: Context)")
 		require.NotEqual(t, -1, start, "%s missing from OPL", perm)
 		body, _, found := strings.Cut(opl.Geolocation[start:], "),\n")

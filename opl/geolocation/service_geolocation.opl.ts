@@ -21,6 +21,7 @@ class service_geolocation implements Namespace {
     granted_location_ingest: (profile_user | service_geolocation)[]
     granted_area_view: (profile_user | service_geolocation)[]
     granted_area_manage: (profile_user | service_geolocation)[]
+    granted_route_definition_view: (profile_user | service_geolocation)[]
     granted_route_view: (profile_user | service_geolocation)[]
     granted_route_manage: (profile_user | service_geolocation)[]
     granted_track_view: (profile_user | service_geolocation)[]
@@ -31,8 +32,6 @@ class service_geolocation implements Namespace {
   permits = {
     location_ingest: (ctx: Context): boolean =>
       this.related.admin.includes(ctx.subject) ||
-      this.related.member.includes(ctx.subject) ||
-      this.related.operator.includes(ctx.subject) ||
       this.related.owner.includes(ctx.subject) ||
       this.related.service.includes(ctx.subject) ||
       this.related.granted_location_ingest.includes(ctx.subject),
@@ -51,6 +50,15 @@ class service_geolocation implements Namespace {
       this.related.owner.includes(ctx.subject) ||
       this.related.service.includes(ctx.subject) ||
       this.related.granted_area_manage.includes(ctx.subject),
+
+    route_definition_view: (ctx: Context): boolean =>
+      this.related.admin.includes(ctx.subject) ||
+      this.related.member.includes(ctx.subject) ||
+      this.related.operator.includes(ctx.subject) ||
+      this.related.owner.includes(ctx.subject) ||
+      this.related.service.includes(ctx.subject) ||
+      this.related.viewer.includes(ctx.subject) ||
+      this.related.granted_route_definition_view.includes(ctx.subject),
 
     route_view: (ctx: Context): boolean =>
       this.related.admin.includes(ctx.subject) ||

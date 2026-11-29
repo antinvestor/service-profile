@@ -3328,7 +3328,7 @@ const file_geolocation_v1_geolocation_proto_rawDesc = "" +
 	"\x17RouteDeviationEventType\x12*\n" +
 	"&ROUTE_DEVIATION_EVENT_TYPE_UNSPECIFIED\x10\x00\x12'\n" +
 	"#ROUTE_DEVIATION_EVENT_TYPE_DEVIATED\x10\x01\x12,\n" +
-	"(ROUTE_DEVIATION_EVENT_TYPE_BACK_ON_ROUTE\x10\x022\xee\x14\n" +
+	"(ROUTE_DEVIATION_EVENT_TYPE_BACK_ON_ROUTE\x10\x022\x84\x16\n" +
 	"\x12GeolocationService\x12y\n" +
 	"\x0fIngestLocations\x12&.geolocation.v1.IngestLocationsRequest\x1a'.geolocation.v1.IngestLocationsResponse\"\x15\x82\xb5\x18\x11\n" +
 	"\x0flocation_ingest\x12f\n" +
@@ -3346,17 +3346,15 @@ const file_geolocation_v1_geolocation_proto_rawDesc = "" +
 	"\vSearchAreas\x12\".geolocation.v1.SearchAreasRequest\x1a#.geolocation.v1.SearchAreasResponse\"\x0f\x82\xb5\x18\v\n" +
 	"\tarea_view\x12j\n" +
 	"\vCreateRoute\x12\".geolocation.v1.CreateRouteRequest\x1a#.geolocation.v1.CreateRouteResponse\"\x12\x82\xb5\x18\x0e\n" +
-	"\froute_manage\x12_\n" +
-	"\bGetRoute\x12\x1f.geolocation.v1.GetRouteRequest\x1a .geolocation.v1.GetRouteResponse\"\x10\x82\xb5\x18\f\n" +
-	"\n" +
-	"route_view\x12j\n" +
+	"\froute_manage\x12j\n" +
+	"\bGetRoute\x12\x1f.geolocation.v1.GetRouteRequest\x1a .geolocation.v1.GetRouteResponse\"\x1b\x82\xb5\x18\x17\n" +
+	"\x15route_definition_view\x12j\n" +
 	"\vUpdateRoute\x12\".geolocation.v1.UpdateRouteRequest\x1a#.geolocation.v1.UpdateRouteResponse\"\x12\x82\xb5\x18\x0e\n" +
 	"\froute_manage\x12]\n" +
 	"\vDeleteRoute\x12\".geolocation.v1.DeleteRouteRequest\x1a\x16.google.protobuf.Empty\"\x12\x82\xb5\x18\x0e\n" +
-	"\froute_manage\x12k\n" +
-	"\fSearchRoutes\x12#.geolocation.v1.SearchRoutesRequest\x1a$.geolocation.v1.SearchRoutesResponse\"\x10\x82\xb5\x18\f\n" +
-	"\n" +
-	"route_view\x12j\n" +
+	"\froute_manage\x12v\n" +
+	"\fSearchRoutes\x12#.geolocation.v1.SearchRoutesRequest\x1a$.geolocation.v1.SearchRoutesResponse\"\x1b\x82\xb5\x18\x17\n" +
+	"\x15route_definition_view\x12j\n" +
 	"\vAssignRoute\x12\".geolocation.v1.AssignRouteRequest\x1a#.geolocation.v1.AssignRouteResponse\"\x12\x82\xb5\x18\x0e\n" +
 	"\froute_manage\x12a\n" +
 	"\rUnassignRoute\x12$.geolocation.v1.UnassignRouteRequest\x1a\x16.google.protobuf.Empty\"\x12\x82\xb5\x18\x0e\n" +
@@ -3373,16 +3371,16 @@ const file_geolocation_v1_geolocation_proto_rawDesc = "" +
 	"\x0fGetAreaSubjects\x12&.geolocation.v1.GetAreaSubjectsRequest\x1a'.geolocation.v1.GetAreaSubjectsResponse\"\x18\x82\xb5\x18\x14\n" +
 	"\x12area_subjects_view\x12{\n" +
 	"\x11GetNearbySubjects\x12(.geolocation.v1.GetNearbySubjectsRequest\x1a).geolocation.v1.GetNearbySubjectsResponse\"\x11\x82\xb5\x18\r\n" +
-	"\vnearby_view\x12r\n" +
-	"\x0eGetNearbyAreas\x12%.geolocation.v1.GetNearbyAreasRequest\x1a&.geolocation.v1.GetNearbyAreasResponse\"\x11\x82\xb5\x18\r\n" +
-	"\vnearby_view\x1a\xb5\x04\x82\xb5\x18\xb0\x04\n" +
-	"\x13service_geolocation\x12\x0flocation_ingest\x12\tarea_view\x12\varea_manage\x12\n" +
+	"\vnearby_view\x12p\n" +
+	"\x0eGetNearbyAreas\x12%.geolocation.v1.GetNearbyAreasRequest\x1a&.geolocation.v1.GetNearbyAreasResponse\"\x0f\x82\xb5\x18\v\n" +
+	"\tarea_view\x1a\xb7\x05\x82\xb5\x18\xb2\x05\n" +
+	"\x13service_geolocation\x12\x0flocation_ingest\x12\tarea_view\x12\varea_manage\x12\x15route_definition_view\x12\n" +
 	"route_view\x12\froute_manage\x12\n" +
-	"track_view\x12\vnearby_view\x12\x12area_subjects_view\x1ar\b\x01\x12\x0flocation_ingest\x12\tarea_view\x12\varea_manage\x12\n" +
+	"track_view\x12\vnearby_view\x12\x12area_subjects_view\x1a\x89\x01\b\x01\x12\x0flocation_ingest\x12\tarea_view\x12\varea_manage\x12\x15route_definition_view\x12\n" +
 	"route_view\x12\froute_manage\x12\n" +
-	"track_view\x12\vnearby_view\x12\x12area_subjects_view\x1ar\b\x02\x12\x0flocation_ingest\x12\tarea_view\x12\varea_manage\x12\n" +
+	"track_view\x12\vnearby_view\x12\x12area_subjects_view\x1a\x89\x01\b\x02\x12\x0flocation_ingest\x12\tarea_view\x12\varea_manage\x12\x15route_definition_view\x12\n" +
 	"route_view\x12\froute_manage\x12\n" +
-	"track_view\x12\vnearby_view\x12\x12area_subjects_view\x1a\x1e\b\x03\x12\x0flocation_ingest\x12\tarea_view\x1a\r\b\x04\x12\tarea_view\x1a\x1e\b\x05\x12\x0flocation_ingest\x12\tarea_view\x1ar\b\x06\x12\x0flocation_ingest\x12\tarea_view\x12\varea_manage\x12\n" +
+	"track_view\x12\vnearby_view\x12\x12area_subjects_view\x1a$\b\x03\x12\tarea_view\x12\x15route_definition_view\x1a$\b\x04\x12\tarea_view\x12\x15route_definition_view\x1a$\b\x05\x12\tarea_view\x12\x15route_definition_view\x1a\x89\x01\b\x06\x12\x0flocation_ingest\x12\tarea_view\x12\varea_manage\x12\x15route_definition_view\x12\n" +
 	"route_view\x12\froute_manage\x12\n" +
 	"track_view\x12\vnearby_view\x12\x12area_subjects_viewB\xc4\x01\n" +
 	"\x12com.geolocation.v1B\x10GeolocationProtoP\x01ZCgithub.com/antinvestor/service-profile/geolocation/v1;geolocationv1\xa2\x02\x03GXX\xaa\x02\x0eGeolocation.V1\xca\x02\x0eGeolocation\\V1\xe2\x02\x1aGeolocation\\V1\\GPBMetadata\xea\x02\x0fGeolocation::V1b\x06proto3"
