@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	geolocationv1 "buf.build/gen/go/antinvestor/geolocation/protocolbuffers/go/geolocation/v1"
+	geolocationv1 "github.com/antinvestor/service-profile/geolocation/v1"
 
 	aconfig "github.com/antinvestor/service-profile/apps/geolocation/config"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/business"
@@ -313,33 +313,57 @@ func (s *HandlerSuite) TestGeolocationServerAuthorization() {
 	})
 }
 
+const (
+	crossSubjectTarget   = "profile-tracked"
+	crossSubjectOutsider = "profile-no-role"
+)
+
+// crossSubjectDeniedRoles hold no cross-subject read permission.
+func crossSubjectDeniedRoles() []string { return []string{"member", "viewer", "operator"} }
+
+// crossSubjectAllowedRoles hold every cross-subject read permission.
+func crossSubjectAllowedRoles() []string { return []string{"owner", "admin"} }
+
+func crossSubjectCaller(role string) string { return "profile-" + role }
+
+type subjectCall func(ctx context.Context, subjectID string) error
+
+// seedCrossSubjectCallers gives the target and a role-less outsider tenancy
+// access, and one caller per role in the service_geolocation namespace.
+func (s *HandlerSuite) seedCrossSubjectCallers(ctx context.Context, svc *frame.Service) {
+	for _, id := range []string{crossSubjectTarget, crossSubjectOutsider} {
+		s.SeedTenantAccess(ctx, svc, handlerTenantID, handlerPartitionID, id)
+	}
+	for _, role := range append(crossSubjectDeniedRoles(), crossSubjectAllowedRoles()...) {
+		s.SeedTenantAccess(ctx, svc, handlerTenantID, handlerPartitionID, crossSubjectCaller(role))
+		s.SeedTenantRole(ctx, svc, handlerTenantID, handlerPartitionID, crossSubjectCaller(role), role)
+	}
+}
+
+func requirePermissionDenied(t *testing.T, err error) {
+	t.Helper()
+	require.Error(t, err)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+}
+
+func requirePermitted(t *testing.T, err error) {
+	t.Helper()
+	require.NotEqual(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+	require.NotEqual(t, connect.CodeInternal, connect.CodeOf(err), "got %v", err)
+}
+
 // TestCrossSubjectReadsUseManifestPermissions exercises the self-bypass read
 // RPCs against Keto loaded with the production OPL. Another subject's track,
-// geofence events, route assignments and nearby subjects are readable only by
-// owner and admin: member, viewer and operator, like a caller holding no role,
-// get PermissionDenied (not Internal). Reading one's own data needs no role.
+// geofence events and route assignments are readable only by owner and admin:
+// member, viewer and operator, like a caller holding no role, get
+// PermissionDenied (not Internal). Reading one's own data needs no role.
 func (s *HandlerSuite) TestCrossSubjectReadsUseManifestPermissions() {
 	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
 		baseCtx, svc := s.CreateService(t, dep)
 		server := newHandlerStack(baseCtx, svc).GeoServer
+		s.seedCrossSubjectCallers(baseCtx, svc)
 
-		const (
-			target   = "profile-tracked"
-			outsider = "profile-no-role"
-		)
-		deniedRoles := []string{"member", "viewer", "operator"}
-		allowedRoles := []string{"owner", "admin"}
-
-		callerFor := func(role string) string { return "profile-" + role }
-		for _, id := range []string{target, outsider} {
-			s.SeedTenantAccess(baseCtx, svc, handlerTenantID, handlerPartitionID, id)
-		}
-		for _, role := range append(append([]string{}, deniedRoles...), allowedRoles...) {
-			s.SeedTenantAccess(baseCtx, svc, handlerTenantID, handlerPartitionID, callerFor(role))
-			s.SeedTenantRole(baseCtx, svc, handlerTenantID, handlerPartitionID, callerFor(role), role)
-		}
-
-		calls := map[string]func(ctx context.Context, subjectID string) error{
+		calls := map[string]subjectCall{
 			"GetTrack": func(ctx context.Context, subjectID string) error {
 				_, err := server.GetTrack(ctx, &geolocationv1.GetTrackRequest{SubjectId: subjectID, Limit: 5})
 				return err
@@ -358,6 +382,44 @@ func (s *HandlerSuite) TestCrossSubjectReadsUseManifestPermissions() {
 				)
 				return err
 			},
+		}
+
+		for name, call := range calls {
+			t.Run(name+"/other subject without any role is denied", func(t *testing.T) {
+				requirePermissionDenied(t, call(s.scopedContext(baseCtx, crossSubjectOutsider), crossSubjectTarget))
+			})
+			t.Run(name+"/own data without any role is allowed", func(t *testing.T) {
+				requirePermitted(t, call(s.scopedContext(baseCtx, crossSubjectOutsider), crossSubjectOutsider))
+			})
+			for _, role := range crossSubjectDeniedRoles() {
+				caller := crossSubjectCaller(role)
+				t.Run(name+"/other subject as "+role+" is denied", func(t *testing.T) {
+					requirePermissionDenied(t, call(s.scopedContext(baseCtx, caller), crossSubjectTarget))
+				})
+				t.Run(name+"/own data as "+role+" is allowed", func(t *testing.T) {
+					requirePermitted(t, call(s.scopedContext(baseCtx, caller), caller))
+				})
+			}
+			for _, role := range crossSubjectAllowedRoles() {
+				t.Run(name+"/other subject as "+role+" is allowed", func(t *testing.T) {
+					requirePermitted(t, call(s.scopedContext(baseCtx, crossSubjectCaller(role)), crossSubjectTarget))
+				})
+			}
+		}
+	})
+}
+
+// TestSubjectListingReadsAreOwnerAdminOnly covers GetNearbySubjects and
+// GetAreaSubjects. They return other subjects' ids, distances and last-seen
+// times whatever subject or area is asked about, so only owner and admin may
+// call them, even when the caller asks about itself.
+func (s *HandlerSuite) TestSubjectListingReadsAreOwnerAdminOnly() {
+	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		baseCtx, svc := s.CreateService(t, dep)
+		server := newHandlerStack(baseCtx, svc).GeoServer
+		s.seedCrossSubjectCallers(baseCtx, svc)
+
+		calls := map[string]subjectCall{
 			"GetNearbySubjects": func(ctx context.Context, subjectID string) error {
 				_, err := server.GetNearbySubjects(
 					ctx,
@@ -365,39 +427,35 @@ func (s *HandlerSuite) TestCrossSubjectReadsUseManifestPermissions() {
 				)
 				return err
 			},
+			"GetAreaSubjects": func(ctx context.Context, _ string) error {
+				_, err := server.GetAreaSubjects(ctx, &geolocationv1.GetAreaSubjectsRequest{AreaId: "area-any"})
+				return err
+			},
 		}
 
-		requireDenied := func(t *testing.T, err error) {
-			t.Helper()
-			require.Error(t, err)
-			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
-		}
-		requireAllowed := func(t *testing.T, err error) {
-			t.Helper()
-			require.NotEqual(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
-			require.NotEqual(t, connect.CodeInternal, connect.CodeOf(err), "got %v", err)
+		deniedCallers := map[string]string{"no role": crossSubjectOutsider}
+		for _, role := range crossSubjectDeniedRoles() {
+			deniedCallers[role] = crossSubjectCaller(role)
 		}
 
 		for name, call := range calls {
-			t.Run(name+"/other subject without any role is denied", func(t *testing.T) {
-				requireDenied(t, call(s.scopedContext(baseCtx, outsider), target))
-			})
-			for _, role := range deniedRoles {
-				t.Run(name+"/other subject as "+role+" is denied", func(t *testing.T) {
-					requireDenied(t, call(s.scopedContext(baseCtx, callerFor(role)), target))
+			for label, caller := range deniedCallers {
+				t.Run(name+"/other subject as "+label+" is denied", func(t *testing.T) {
+					requirePermissionDenied(t, call(s.scopedContext(baseCtx, caller), crossSubjectTarget))
 				})
-				t.Run(name+"/own data as "+role+" is allowed", func(t *testing.T) {
-					requireAllowed(t, call(s.scopedContext(baseCtx, callerFor(role)), callerFor(role)))
+				t.Run(name+"/own subject as "+label+" is denied", func(t *testing.T) {
+					requirePermissionDenied(t, call(s.scopedContext(baseCtx, caller), caller))
 				})
 			}
-			for _, role := range allowedRoles {
+			for _, role := range crossSubjectAllowedRoles() {
+				caller := crossSubjectCaller(role)
 				t.Run(name+"/other subject as "+role+" is allowed", func(t *testing.T) {
-					requireAllowed(t, call(s.scopedContext(baseCtx, callerFor(role)), target))
+					requirePermitted(t, call(s.scopedContext(baseCtx, caller), crossSubjectTarget))
+				})
+				t.Run(name+"/own subject as "+role+" is allowed", func(t *testing.T) {
+					requirePermitted(t, call(s.scopedContext(baseCtx, caller), caller))
 				})
 			}
-			t.Run(name+"/own data without any role is allowed", func(t *testing.T) {
-				requireAllowed(t, call(s.scopedContext(baseCtx, outsider), outsider))
-			})
 		}
 	})
 }

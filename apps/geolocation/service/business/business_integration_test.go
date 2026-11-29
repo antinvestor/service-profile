@@ -16,7 +16,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	geolocationv1 "buf.build/gen/go/antinvestor/geolocation/protocolbuffers/go/geolocation/v1"
+	geolocationv1 "github.com/antinvestor/service-profile/geolocation/v1"
 
 	geobusiness "github.com/antinvestor/service-profile/apps/geolocation/service/business"
 	geoevents "github.com/antinvestor/service-profile/apps/geolocation/service/events"

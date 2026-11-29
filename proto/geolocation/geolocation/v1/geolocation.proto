@@ -332,7 +332,8 @@ service GeolocationService {
       "route_view",
       "route_manage",
       "track_view",
-      "nearby_view"
+      "nearby_view",
+      "area_subjects_view"
     ]
     role_bindings: [
       {
@@ -344,7 +345,8 @@ service GeolocationService {
           "route_view",
           "route_manage",
           "track_view",
-          "nearby_view"
+          "nearby_view",
+          "area_subjects_view"
         ]
       },
       {
@@ -356,14 +358,16 @@ service GeolocationService {
           "route_view",
           "route_manage",
           "track_view",
-          "nearby_view"
+          "nearby_view",
+          "area_subjects_view"
         ]
       },
       {
-        // Track, nearby-subject, route and subject-event reads expose other
-        // users' location history, so only owner/admin (and service) hold
-        // track_view, nearby_view and route_view. A subject reading its own
-        // data is allowed by the handler's self-access check, not by a role.
+        // Track, nearby-subject, area-subject, route and subject-event reads
+        // expose other users' location data, so only owner/admin (and
+        // service) hold track_view, nearby_view, route_view and
+        // area_subjects_view. A subject reading its own track, events and
+        // route assignments is allowed by the handler's self-access check.
         role: ROLE_OPERATOR
         permissions: [
           "location_ingest",
@@ -391,7 +395,8 @@ service GeolocationService {
           "route_view",
           "route_manage",
           "track_view",
-          "nearby_view"
+          "nearby_view",
+          "area_subjects_view"
         ]
       }
     ]
@@ -481,9 +486,10 @@ service GeolocationService {
       permissions: ["track_view"]
     };
   }
+  // Lists the subjects inside an area, which is other users' location data.
   rpc GetAreaSubjects(GetAreaSubjectsRequest) returns (GetAreaSubjectsResponse) {
     option (common.v1.method_permissions) = {
-      permissions: ["area_view"]
+      permissions: ["area_subjects_view"]
     };
   }
 

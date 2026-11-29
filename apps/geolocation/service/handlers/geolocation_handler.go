@@ -16,8 +16,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"gorm.io/gorm"
 
-	"buf.build/gen/go/antinvestor/geolocation/connectrpc/go/v2/geolocation/v1/geolocationv1connect"
-	geolocationv1 "buf.build/gen/go/antinvestor/geolocation/protocolbuffers/go/geolocation/v1"
+	geolocationv1 "github.com/antinvestor/service-profile/geolocation/v1"
+	"github.com/antinvestor/service-profile/geolocation/v1/geolocationv1connect"
 
 	"github.com/antinvestor/service-profile/apps/geolocation/service/business"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/observability"
@@ -291,6 +291,10 @@ func (s *GeolocationServer) GetAreaSubjects(
 	ctx context.Context,
 	req *geolocationv1.GetAreaSubjectsRequest,
 ) (*geolocationv1.GetAreaSubjectsResponse, error) {
+	if err := s.requirePermissions(ctx, geolocationv1connect.GeolocationServiceGetAreaSubjectsProcedure); err != nil {
+		return nil, err
+	}
+
 	subjects, err := s.trackBiz.GetAreaSubjects(ctx, req)
 	if err != nil {
 		return nil, s.cleanErr(ctx, err)
@@ -302,15 +306,10 @@ func (s *GeolocationServer) GetNearbySubjects(
 	ctx context.Context,
 	req *geolocationv1.GetNearbySubjectsRequest,
 ) (*geolocationv1.GetNearbySubjectsResponse, error) {
-	subjectID := req.GetSubjectId()
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != subjectID {
-		if err := s.requirePermissions(
-			ctx,
-			geolocationv1connect.GeolocationServiceGetNearbySubjectsProcedure,
-		); err != nil {
-			return nil, err
-		}
+	// No self-access bypass: the response lists other subjects' ids, distances
+	// and last-seen times even when the caller asks about itself.
+	if err := s.requirePermissions(ctx, geolocationv1connect.GeolocationServiceGetNearbySubjectsProcedure); err != nil {
+		return nil, err
 	}
 
 	subjects, err := s.proximityBiz.GetNearbySubjects(ctx, req)
@@ -332,9 +331,10 @@ func (s *GeolocationServer) GetNearbyAreas(
 }
 
 // procedurePermissions holds the permissions the proto manifest declares for
-// each RPC. Handlers that check permissions inline (the self-bypass RPCs, which
-// are removed from the interceptor's procedure map) look their permission up
-// here so the inline check can never name a relation the generated OPL lacks.
+// each RPC. Handlers that check permissions inline (the self-bypass RPCs and
+// the RPCs that list other subjects, all removed from the interceptor's
+// procedure map) look their permission up here so the inline check can never
+// name a relation the generated OPL lacks.
 //
 //nolint:gochecknoglobals // immutable, derived once from the compiled proto descriptor
 var procedurePermissions = permissions.BuildProcedureMap(

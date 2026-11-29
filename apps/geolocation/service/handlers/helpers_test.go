@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"buf.build/gen/go/antinvestor/geolocation/connectrpc/go/v2/geolocation/v1/geolocationv1connect"
+	"github.com/antinvestor/service-profile/geolocation/v1/geolocationv1connect"
 
 	"github.com/antinvestor/service-profile/opl"
 )
@@ -103,6 +103,7 @@ func TestInlinePermissionChecksAreDeclaredInOPL(t *testing.T) {
 		geolocationv1connect.GeolocationServiceGetTrackProcedure,
 		geolocationv1connect.GeolocationServiceGetSubjectEventsProcedure,
 		geolocationv1connect.GeolocationServiceGetNearbySubjectsProcedure,
+		geolocationv1connect.GeolocationServiceGetAreaSubjectsProcedure,
 	}
 	for _, procedure := range inline {
 		perms := procedurePermissions[procedure]
@@ -120,11 +121,17 @@ func TestInlinePermissionChecksAreDeclaredInOPL(t *testing.T) {
 
 // TestCrossSubjectReadPermissionsAreAdminOnly pins the role bindings for the
 // permissions that expose another subject's location data: only owner, admin
-// and service may hold them through a role.
+// and service may hold them through a role. It also pins the RPCs that list
+// other subjects to those permissions.
 func TestCrossSubjectReadPermissionsAreAdminOnly(t *testing.T) {
 	t.Parallel()
 
-	for _, perm := range []string{"track_view", "nearby_view", "route_view"} {
+	require.Equal(t, []string{"nearby_view"},
+		procedurePermissions[geolocationv1connect.GeolocationServiceGetNearbySubjectsProcedure])
+	require.Equal(t, []string{"area_subjects_view"},
+		procedurePermissions[geolocationv1connect.GeolocationServiceGetAreaSubjectsProcedure])
+
+	for _, perm := range []string{"track_view", "nearby_view", "route_view", "area_subjects_view"} {
 		start := strings.Index(opl.Geolocation, "\n    "+perm+": (ctx: Context)")
 		require.NotEqual(t, -1, start, "%s missing from OPL", perm)
 		body, _, found := strings.Cut(opl.Geolocation[start:], "),\n")
