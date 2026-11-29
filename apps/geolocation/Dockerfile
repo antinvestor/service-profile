@@ -20,6 +20,7 @@ COPY ./apps/geolocation ./apps/geolocation
 COPY ./pkg ./pkg
 COPY ./internal ./internal
 COPY ./proto ./proto
+COPY ./geolocation ./geolocation
 
 # Build static binary for target platform
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
