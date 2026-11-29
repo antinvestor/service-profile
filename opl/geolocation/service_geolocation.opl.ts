@@ -53,11 +53,8 @@ class service_geolocation implements Namespace {
 
     route_view: (ctx: Context): boolean =>
       this.related.admin.includes(ctx.subject) ||
-      this.related.member.includes(ctx.subject) ||
-      this.related.operator.includes(ctx.subject) ||
       this.related.owner.includes(ctx.subject) ||
       this.related.service.includes(ctx.subject) ||
-      this.related.viewer.includes(ctx.subject) ||
       this.related.granted_route_view.includes(ctx.subject),
 
     route_manage: (ctx: Context): boolean =>
@@ -68,20 +65,14 @@ class service_geolocation implements Namespace {
 
     track_view: (ctx: Context): boolean =>
       this.related.admin.includes(ctx.subject) ||
-      this.related.member.includes(ctx.subject) ||
-      this.related.operator.includes(ctx.subject) ||
       this.related.owner.includes(ctx.subject) ||
       this.related.service.includes(ctx.subject) ||
-      this.related.viewer.includes(ctx.subject) ||
       this.related.granted_track_view.includes(ctx.subject),
 
     nearby_view: (ctx: Context): boolean =>
       this.related.admin.includes(ctx.subject) ||
-      this.related.member.includes(ctx.subject) ||
-      this.related.operator.includes(ctx.subject) ||
       this.related.owner.includes(ctx.subject) ||
       this.related.service.includes(ctx.subject) ||
-      this.related.viewer.includes(ctx.subject) ||
       this.related.granted_nearby_view.includes(ctx.subject),
   }
 }

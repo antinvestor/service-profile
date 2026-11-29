@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -115,4 +116,25 @@ func TestInlinePermissionChecksAreDeclaredInOPL(t *testing.T) {
 	server := &GeolocationServer{}
 	err := server.requirePermissions(context.Background(), "/geolocation.v1.GeolocationService/Unknown")
 	require.Equal(t, connect.CodeInternal, connect.CodeOf(err), "undeclared procedure must fail closed")
+}
+
+// TestCrossSubjectReadPermissionsAreAdminOnly pins the role bindings for the
+// permissions that expose another subject's location data: only owner, admin
+// and service may hold them through a role.
+func TestCrossSubjectReadPermissionsAreAdminOnly(t *testing.T) {
+	t.Parallel()
+
+	for _, perm := range []string{"track_view", "nearby_view", "route_view"} {
+		start := strings.Index(opl.Geolocation, "\n    "+perm+": (ctx: Context)")
+		require.NotEqual(t, -1, start, "%s missing from OPL", perm)
+		body, _, found := strings.Cut(opl.Geolocation[start:], "),\n")
+		require.True(t, found, "%s permit is not terminated", perm)
+
+		for _, role := range []string{"owner", "admin", "service"} {
+			require.Contains(t, body, "this.related."+role+".includes", "%s must be granted to %s", perm, role)
+		}
+		for _, role := range []string{"member", "viewer", "operator"} {
+			require.NotContains(t, body, "this.related."+role+".includes", "%s must not be granted to %s", perm, role)
+		}
+	}
 }

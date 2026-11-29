@@ -360,34 +360,26 @@ service GeolocationService {
         ]
       },
       {
+        // Track, nearby-subject, route and subject-event reads expose other
+        // users' location history, so only owner/admin (and service) hold
+        // track_view, nearby_view and route_view. A subject reading its own
+        // data is allowed by the handler's self-access check, not by a role.
         role: ROLE_OPERATOR
         permissions: [
           "location_ingest",
-          "area_view",
-          "route_view",
-          "track_view",
-          "nearby_view"
+          "area_view"
         ]
       },
       {
         role: ROLE_VIEWER
-        permissions: [
-          "area_view",
-          "route_view",
-          "track_view",
-          "nearby_view"
-        ]
+        permissions: ["area_view"]
       },
       {
-        // Partition members may send their own location and read geo views
-        // without admin grants (user-scoped platform baseline).
+        // Partition members may send their own location and view areas.
         role: ROLE_MEMBER
         permissions: [
           "location_ingest",
-          "area_view",
-          "route_view",
-          "track_view",
-          "nearby_view"
+          "area_view"
         ]
       },
       {

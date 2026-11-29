@@ -313,11 +313,11 @@ func (s *HandlerSuite) TestGeolocationServerAuthorization() {
 	})
 }
 
-// TestCrossSubjectReadsUseManifestPermissions exercises the self-bypass RPCs
-// against Keto loaded with the production OPL. Reading another subject's data
-// must be decided by the permission the proto manifest declares for the RPC:
-// a caller without it gets PermissionDenied (not Internal), a caller holding
-// it through a role is allowed, and reading one's own data needs no role.
+// TestCrossSubjectReadsUseManifestPermissions exercises the self-bypass read
+// RPCs against Keto loaded with the production OPL. Another subject's track,
+// geofence events, route assignments and nearby subjects are readable only by
+// owner and admin: member, viewer and operator, like a caller holding no role,
+// get PermissionDenied (not Internal). Reading one's own data needs no role.
 func (s *HandlerSuite) TestCrossSubjectReadsUseManifestPermissions() {
 	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
 		baseCtx, svc := s.CreateService(t, dep)
@@ -326,12 +326,18 @@ func (s *HandlerSuite) TestCrossSubjectReadsUseManifestPermissions() {
 		const (
 			target   = "profile-tracked"
 			outsider = "profile-no-role"
-			viewer   = "profile-viewer"
 		)
-		for _, id := range []string{target, outsider, viewer} {
+		deniedRoles := []string{"member", "viewer", "operator"}
+		allowedRoles := []string{"owner", "admin"}
+
+		callerFor := func(role string) string { return "profile-" + role }
+		for _, id := range []string{target, outsider} {
 			s.SeedTenantAccess(baseCtx, svc, handlerTenantID, handlerPartitionID, id)
 		}
-		s.SeedTenantRole(baseCtx, svc, handlerTenantID, handlerPartitionID, viewer, "viewer")
+		for _, role := range append(append([]string{}, deniedRoles...), allowedRoles...) {
+			s.SeedTenantAccess(baseCtx, svc, handlerTenantID, handlerPartitionID, callerFor(role))
+			s.SeedTenantRole(baseCtx, svc, handlerTenantID, handlerPartitionID, callerFor(role), role)
+		}
 
 		calls := map[string]func(ctx context.Context, subjectID string) error{
 			"GetTrack": func(ctx context.Context, subjectID string) error {
@@ -361,21 +367,36 @@ func (s *HandlerSuite) TestCrossSubjectReadsUseManifestPermissions() {
 			},
 		}
 
+		requireDenied := func(t *testing.T, err error) {
+			t.Helper()
+			require.Error(t, err)
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+		}
+		requireAllowed := func(t *testing.T, err error) {
+			t.Helper()
+			require.NotEqual(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+			require.NotEqual(t, connect.CodeInternal, connect.CodeOf(err), "got %v", err)
+		}
+
 		for name, call := range calls {
-			t.Run(name+"/other subject without permission is denied", func(t *testing.T) {
-				err := call(s.scopedContext(baseCtx, outsider), target)
-				require.Error(t, err)
-				require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+			t.Run(name+"/other subject without any role is denied", func(t *testing.T) {
+				requireDenied(t, call(s.scopedContext(baseCtx, outsider), target))
 			})
-			t.Run(name+"/other subject with role permission is allowed", func(t *testing.T) {
-				err := call(s.scopedContext(baseCtx, viewer), target)
-				require.NotEqual(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
-				require.NotEqual(t, connect.CodeInternal, connect.CodeOf(err), "got %v", err)
-			})
-			t.Run(name+"/own data needs no role", func(t *testing.T) {
-				err := call(s.scopedContext(baseCtx, outsider), outsider)
-				require.NotEqual(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
-				require.NotEqual(t, connect.CodeInternal, connect.CodeOf(err), "got %v", err)
+			for _, role := range deniedRoles {
+				t.Run(name+"/other subject as "+role+" is denied", func(t *testing.T) {
+					requireDenied(t, call(s.scopedContext(baseCtx, callerFor(role)), target))
+				})
+				t.Run(name+"/own data as "+role+" is allowed", func(t *testing.T) {
+					requireAllowed(t, call(s.scopedContext(baseCtx, callerFor(role)), callerFor(role)))
+				})
+			}
+			for _, role := range allowedRoles {
+				t.Run(name+"/other subject as "+role+" is allowed", func(t *testing.T) {
+					requireAllowed(t, call(s.scopedContext(baseCtx, callerFor(role)), target))
+				})
+			}
+			t.Run(name+"/own data without any role is allowed", func(t *testing.T) {
+				requireAllowed(t, call(s.scopedContext(baseCtx, outsider), outsider))
 			})
 		}
 	})
