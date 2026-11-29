@@ -10,11 +10,13 @@ import (
 	"github.com/pitabwire/frame/v3/frametests/deps/testpostgres"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/antinvestor/service-profile/opl"
 )
 
 const (
 	// ImageName is the Ory Keto image used for test containers.
-	ImageName = "oryd/keto:latest"
+	ImageName = "oryd/keto:v26.2.0"
 
 	ketoConfiguration = `
 limit:
@@ -35,55 +37,6 @@ log:
 namespaces:
   location: file:///home/ory/namespaces/profile_service.ts
 
-`
-
-	oplNamespaces = `import { Namespace, Context } from "@ory/keto-namespace-types"
-
-class profile_user implements Namespace {}
-
-class tenancy_access implements Namespace {
-  related: {
-    member: (profile_user | tenancy_access)[]
-    service: profile_user[]
-  }
-}
-
-class service_geolocation implements Namespace {
-  related: {
-    owner: profile_user[]
-    admin: profile_user[]
-    operator: profile_user[]
-    viewer: profile_user[]
-    member: profile_user[]
-    service: (profile_user | tenancy_access)[]
-
-    granted_location_ingest: (profile_user | service_geolocation)[]
-    granted_geolocation_manage: (profile_user | service_geolocation)[]
-    granted_geolocation_view: (profile_user | service_geolocation)[]
-  }
-
-  permits = {
-    geolocation_manage: (ctx: Context): boolean =>
-      this.related.service.includes(ctx.subject) ||
-      this.related.owner.includes(ctx.subject) ||
-      this.related.admin.includes(ctx.subject) ||
-      this.related.granted_geolocation_manage.includes(ctx.subject),
-
-    geolocation_view: (ctx: Context): boolean =>
-      this.permits.geolocation_manage(ctx) ||
-      this.related.operator.includes(ctx.subject) ||
-      this.related.viewer.includes(ctx.subject) ||
-      this.related.member.includes(ctx.subject) ||
-      this.related.granted_geolocation_view.includes(ctx.subject),
-
-    location_ingest: (ctx: Context): boolean =>
-      this.related.service.includes(ctx.subject) ||
-      this.related.owner.includes(ctx.subject) ||
-      this.related.admin.includes(ctx.subject) ||
-      this.related.operator.includes(ctx.subject) ||
-      this.related.granted_location_ingest.includes(ctx.subject),
-  }
-}
 `
 
 	namespaceFile = "/home/ory/namespaces/profile_service.ts"
@@ -128,7 +81,7 @@ func (d *dependancy) migrateContainer(
 				FileMode:          definition.ContainerFileMode,
 			},
 			{
-				Reader:            strings.NewReader(oplNamespaces),
+				Reader:            strings.NewReader(opl.Geolocation),
 				ContainerFilePath: namespaceFile,
 				FileMode:          definition.ContainerFileMode,
 			},
@@ -183,7 +136,7 @@ func (d *dependancy) Setup(ctx context.Context, ntwk *testcontainers.DockerNetwo
 				FileMode:          definition.ContainerFileMode,
 			},
 			{
-				Reader:            strings.NewReader(oplNamespaces),
+				Reader:            strings.NewReader(opl.Geolocation),
 				ContainerFilePath: namespaceFile,
 				FileMode:          definition.ContainerFileMode,
 			},

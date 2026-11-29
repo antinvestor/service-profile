@@ -17,8 +17,8 @@ import (
 	"github.com/pitabwire/frame/v3/setup"
 	"github.com/pitabwire/util"
 
-	"buf.build/gen/go/antinvestor/geolocation/connectrpc/go/v2/geolocation/v1/geolocationv1connect"
-	geolocationv1 "buf.build/gen/go/antinvestor/geolocation/protocolbuffers/go/geolocation/v1"
+	geolocationv1 "github.com/antinvestor/service-profile/geolocation/v1"
+	"github.com/antinvestor/service-profile/geolocation/v1/geolocationv1connect"
 
 	aconfig "github.com/antinvestor/service-profile/apps/geolocation/config"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/authz"
@@ -177,13 +177,15 @@ func setupConnectServer(
 	sd := geolocationv1.File_geolocation_v1_geolocation_proto.Services().ByName("GeolocationService")
 	procMap := permissions.BuildProcedureMap(sd)
 
-	// Exclude self-bypass RPCs from auto-enforcement.
-	// These are checked manually in handlers with self-bypass logic.
+	// Exclude RPCs whose handlers check permissions inline: the self-bypass
+	// RPCs, and GetNearbySubjects/GetAreaSubjects, which always require their
+	// permission because they list other subjects.
 	delete(procMap, "/geolocation.v1.GeolocationService/IngestLocations")
 	delete(procMap, "/geolocation.v1.GeolocationService/GetSubjectRouteAssignments")
 	delete(procMap, "/geolocation.v1.GeolocationService/GetTrack")
 	delete(procMap, "/geolocation.v1.GeolocationService/GetSubjectEvents")
 	delete(procMap, "/geolocation.v1.GeolocationService/GetNearbySubjects")
+	delete(procMap, "/geolocation.v1.GeolocationService/GetAreaSubjects")
 
 	functionAccessInterceptor := connectInterceptors.NewFunctionAccessInterceptor(functionChecker, procMap)
 

@@ -6,17 +6,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestGrantedRelationAndRolePermissions(t *testing.T) {
-	t.Parallel()
-
-	require.Equal(t, "granted_geolocation_view", GrantedRelation(PermissionGeolocationView))
-
-	perms := RolePermissions()
-	require.Contains(t, perms[RoleOwner], PermissionGeolocationManage)
-	require.Contains(t, perms[RoleViewer], PermissionGeolocationView)
-	require.NotContains(t, perms[RoleViewer], PermissionLocationIngest)
-}
-
 func TestTupleBuilders(t *testing.T) {
 	t.Parallel()
 

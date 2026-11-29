@@ -8,17 +8,20 @@ import (
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"github.com/antinvestor/common/v3/permissions"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/frametests/definition"
 	"github.com/pitabwire/frame/v3/security/authorizer"
+	connectInterceptors "github.com/pitabwire/frame/v3/security/interceptors/connect"
 	"github.com/pitabwire/frame/v3/workerpool"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	geolocationv1 "buf.build/gen/go/antinvestor/geolocation/protocolbuffers/go/geolocation/v1"
+	geolocationv1 "github.com/antinvestor/service-profile/geolocation/v1"
+	"github.com/antinvestor/service-profile/geolocation/v1/geolocationv1connect"
 
 	aconfig "github.com/antinvestor/service-profile/apps/geolocation/config"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/business"
@@ -310,6 +313,236 @@ func (s *HandlerSuite) TestGeolocationServerAuthorization() {
 		)
 		require.Error(t, err)
 		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	})
+}
+
+const (
+	crossSubjectTarget   = "profile-tracked"
+	crossSubjectOutsider = "profile-no-role"
+)
+
+// crossSubjectDeniedRoles hold no cross-subject read permission.
+func crossSubjectDeniedRoles() []string { return []string{"member", "viewer", "operator"} }
+
+// crossSubjectAllowedRoles hold every cross-subject read permission.
+func crossSubjectAllowedRoles() []string { return []string{"owner", "admin"} }
+
+func crossSubjectCaller(role string) string { return "profile-" + role }
+
+type subjectCall func(ctx context.Context, subjectID string) error
+
+// seedCrossSubjectCallers gives the target and a role-less outsider tenancy
+// access, and one caller per role in the service_geolocation namespace.
+func (s *HandlerSuite) seedCrossSubjectCallers(ctx context.Context, svc *frame.Service) {
+	for _, id := range []string{crossSubjectTarget, crossSubjectOutsider} {
+		s.SeedTenantAccess(ctx, svc, handlerTenantID, handlerPartitionID, id)
+	}
+	for _, role := range append(crossSubjectDeniedRoles(), crossSubjectAllowedRoles()...) {
+		s.SeedTenantAccess(ctx, svc, handlerTenantID, handlerPartitionID, crossSubjectCaller(role))
+		s.SeedTenantRole(ctx, svc, handlerTenantID, handlerPartitionID, crossSubjectCaller(role), role)
+	}
+}
+
+func requirePermissionDenied(t *testing.T, err error) {
+	t.Helper()
+	require.Error(t, err)
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+}
+
+func requirePermitted(t *testing.T, err error) {
+	t.Helper()
+	require.NotEqual(t, connect.CodePermissionDenied, connect.CodeOf(err), "got %v", err)
+	require.NotEqual(t, connect.CodeInternal, connect.CodeOf(err), "got %v", err)
+}
+
+// TestCrossSubjectReadsUseManifestPermissions exercises the self-bypass read
+// RPCs against Keto loaded with the production OPL. Another subject's track,
+// geofence events and route assignments are readable only by owner and admin:
+// member, viewer and operator, like a caller holding no role, get
+// PermissionDenied (not Internal). Reading one's own data needs no role.
+func (s *HandlerSuite) TestCrossSubjectReadsUseManifestPermissions() {
+	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		baseCtx, svc := s.CreateService(t, dep)
+		server := newHandlerStack(baseCtx, svc).GeoServer
+		s.seedCrossSubjectCallers(baseCtx, svc)
+
+		calls := map[string]subjectCall{
+			"GetTrack": func(ctx context.Context, subjectID string) error {
+				_, err := server.GetTrack(ctx, &geolocationv1.GetTrackRequest{SubjectId: subjectID, Limit: 5})
+				return err
+			},
+			"GetSubjectEvents": func(ctx context.Context, subjectID string) error {
+				_, err := server.GetSubjectEvents(
+					ctx,
+					&geolocationv1.GetSubjectEventsRequest{SubjectId: subjectID, Limit: 5},
+				)
+				return err
+			},
+			"GetSubjectRouteAssignments": func(ctx context.Context, subjectID string) error {
+				_, err := server.GetSubjectRouteAssignments(
+					ctx,
+					&geolocationv1.GetSubjectRouteAssignmentsRequest{SubjectId: subjectID},
+				)
+				return err
+			},
+		}
+
+		for name, call := range calls {
+			t.Run(name+"/other subject without any role is denied", func(t *testing.T) {
+				requirePermissionDenied(t, call(s.scopedContext(baseCtx, crossSubjectOutsider), crossSubjectTarget))
+			})
+			t.Run(name+"/own data without any role is allowed", func(t *testing.T) {
+				requirePermitted(t, call(s.scopedContext(baseCtx, crossSubjectOutsider), crossSubjectOutsider))
+			})
+			for _, role := range crossSubjectDeniedRoles() {
+				caller := crossSubjectCaller(role)
+				t.Run(name+"/other subject as "+role+" is denied", func(t *testing.T) {
+					requirePermissionDenied(t, call(s.scopedContext(baseCtx, caller), crossSubjectTarget))
+				})
+				t.Run(name+"/own data as "+role+" is allowed", func(t *testing.T) {
+					requirePermitted(t, call(s.scopedContext(baseCtx, caller), caller))
+				})
+			}
+			for _, role := range crossSubjectAllowedRoles() {
+				t.Run(name+"/other subject as "+role+" is allowed", func(t *testing.T) {
+					requirePermitted(t, call(s.scopedContext(baseCtx, crossSubjectCaller(role)), crossSubjectTarget))
+				})
+			}
+		}
+	})
+}
+
+// TestSubjectListingReadsAreOwnerAdminOnly covers GetNearbySubjects and
+// GetAreaSubjects. They return other subjects' ids, distances and last-seen
+// times whatever subject or area is asked about, so only owner and admin may
+// call them, even when the caller asks about itself.
+func (s *HandlerSuite) TestSubjectListingReadsAreOwnerAdminOnly() {
+	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		baseCtx, svc := s.CreateService(t, dep)
+		server := newHandlerStack(baseCtx, svc).GeoServer
+		s.seedCrossSubjectCallers(baseCtx, svc)
+
+		calls := map[string]subjectCall{
+			"GetNearbySubjects": func(ctx context.Context, subjectID string) error {
+				_, err := server.GetNearbySubjects(
+					ctx,
+					&geolocationv1.GetNearbySubjectsRequest{SubjectId: subjectID, RadiusMeters: 100, Limit: 5},
+				)
+				return err
+			},
+			"GetAreaSubjects": func(ctx context.Context, _ string) error {
+				_, err := server.GetAreaSubjects(ctx, &geolocationv1.GetAreaSubjectsRequest{AreaId: "area-any"})
+				return err
+			},
+		}
+
+		deniedCallers := map[string]string{"no role": crossSubjectOutsider}
+		for _, role := range crossSubjectDeniedRoles() {
+			deniedCallers[role] = crossSubjectCaller(role)
+		}
+
+		for name, call := range calls {
+			for label, caller := range deniedCallers {
+				t.Run(name+"/other subject as "+label+" is denied", func(t *testing.T) {
+					requirePermissionDenied(t, call(s.scopedContext(baseCtx, caller), crossSubjectTarget))
+				})
+				t.Run(name+"/own subject as "+label+" is denied", func(t *testing.T) {
+					requirePermissionDenied(t, call(s.scopedContext(baseCtx, caller), caller))
+				})
+			}
+			for _, role := range crossSubjectAllowedRoles() {
+				caller := crossSubjectCaller(role)
+				t.Run(name+"/other subject as "+role+" is allowed", func(t *testing.T) {
+					requirePermitted(t, call(s.scopedContext(baseCtx, caller), crossSubjectTarget))
+				})
+				t.Run(name+"/own subject as "+role+" is allowed", func(t *testing.T) {
+					requirePermitted(t, call(s.scopedContext(baseCtx, caller), caller))
+				})
+			}
+		}
+	})
+}
+
+// TestInterceptorEnforcedReadsByRole runs the production function-access
+// interceptor, built from the proto manifest as cmd/main.go builds it, against
+// Keto with the production OPL, for the RPCs that return no other user's
+// location data. Every partition role may view areas, nearby areas and route
+// definitions; a caller with tenancy access but no role may not.
+func (s *HandlerSuite) TestInterceptorEnforcedReadsByRole() {
+	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		baseCtx, svc := s.CreateService(t, dep)
+		s.seedCrossSubjectCallers(baseCtx, svc)
+
+		procMap := permissions.BuildProcedureMap(
+			geolocationv1.File_geolocation_v1_geolocation_proto.Services().ByName("GeolocationService"),
+		)
+		checker := authorizer.NewFunctionChecker(svc.SecurityManager().GetAuthorizer(baseCtx), "service_geolocation")
+		guarded := connectInterceptors.NewFunctionAccessInterceptor(checker, procMap)(
+			func(context.Context, connect.Spec, connect.ServerStream) error { return nil },
+		)
+		call := func(ctx context.Context, procedure string) error {
+			return guarded(ctx, connect.Spec{Procedure: procedure}, nil)
+		}
+
+		procedures := []string{
+			geolocationv1connect.GeolocationServiceGetAreaProcedure,
+			geolocationv1connect.GeolocationServiceSearchAreasProcedure,
+			geolocationv1connect.GeolocationServiceGetNearbyAreasProcedure,
+			geolocationv1connect.GeolocationServiceGetRouteProcedure,
+			geolocationv1connect.GeolocationServiceSearchRoutesProcedure,
+		}
+		for _, procedure := range procedures {
+			require.NotEmpty(t, procMap[procedure], "%s must be enforced by the interceptor", procedure)
+			for _, role := range append(crossSubjectDeniedRoles(), crossSubjectAllowedRoles()...) {
+				t.Run(procedure+"/"+role+" is allowed", func(t *testing.T) {
+					require.NoError(t, call(s.scopedContext(baseCtx, crossSubjectCaller(role)), procedure))
+				})
+			}
+			t.Run(procedure+"/no role is denied", func(t *testing.T) {
+				requirePermissionDenied(t, call(s.scopedContext(baseCtx, crossSubjectOutsider), procedure))
+			})
+		}
+	})
+}
+
+// TestIngestForAnotherSubjectIsOwnerAdminOnly covers forged writes: ingesting
+// points under another subject's id would fabricate that subject's track,
+// geofence events and route deviations, so only owner and admin may do it.
+// Every caller may ingest its own points without a role.
+func (s *HandlerSuite) TestIngestForAnotherSubjectIsOwnerAdminOnly() {
+	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		baseCtx, svc := s.CreateService(t, dep)
+		server := newHandlerStack(baseCtx, svc).GeoServer
+		s.seedCrossSubjectCallers(baseCtx, svc)
+
+		ingest := func(ctx context.Context, subjectID string) error {
+			_, err := server.IngestLocations(ctx, &geolocationv1.IngestLocationsRequest{
+				SubjectId: subjectID,
+				Points: []*geolocationv1.LocationPointInput{
+					{DeviceId: "device-" + subjectID, Latitude: 0.35, Longitude: 32.59, Accuracy: 4},
+				},
+			})
+			return err
+		}
+
+		deniedCallers := map[string]string{"no role": crossSubjectOutsider}
+		for _, role := range crossSubjectDeniedRoles() {
+			deniedCallers[role] = crossSubjectCaller(role)
+		}
+		for label, caller := range deniedCallers {
+			t.Run("other subject as "+label+" is denied", func(t *testing.T) {
+				requirePermissionDenied(t, ingest(s.scopedContext(baseCtx, caller), crossSubjectTarget))
+			})
+			t.Run("own subject as "+label+" is allowed", func(t *testing.T) {
+				require.NoError(t, ingest(s.scopedContext(baseCtx, caller), caller))
+			})
+		}
+		for _, role := range crossSubjectAllowedRoles() {
+			caller := crossSubjectCaller(role)
+			t.Run("other subject as "+role+" is allowed", func(t *testing.T) {
+				require.NoError(t, ingest(s.scopedContext(baseCtx, caller), crossSubjectTarget))
+			})
+		}
 	})
 }
 

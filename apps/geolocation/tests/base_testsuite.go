@@ -197,8 +197,9 @@ func (bs *GeolocationBaseTestSuite) SeedTenantAccess(
 	bs.Require().NoError(err, "failed to seed tenant access")
 }
 
-// SeedTenantRole writes functional permission tuples in the service_geolocation
-// namespace for the given role.
+// SeedTenantRole writes a role tuple in the service_geolocation namespace. The
+// production OPL (opl/geolocation) resolves every permission from the role, so
+// no granted_* tuples are needed.
 func (bs *GeolocationBaseTestSuite) SeedTenantRole(
 	ctx context.Context,
 	svc *frame.Service,
@@ -207,30 +208,11 @@ func (bs *GeolocationBaseTestSuite) SeedTenantRole(
 	auth := svc.SecurityManager().GetAuthorizer(ctx)
 	tenancyPath := fmt.Sprintf("%s/%s", tenantID, partitionID)
 
-	permissions := map[string][]string{
-		"owner":    {"geolocation_manage", "geolocation_view", "location_ingest"},
-		"admin":    {"geolocation_manage", "geolocation_view", "location_ingest"},
-		"operator": {"geolocation_view", "location_ingest"},
-		"viewer":   {"geolocation_view"},
-		"member":   {"geolocation_view"},
-		"service":  {"geolocation_manage", "geolocation_view", "location_ingest"},
-	}[role]
-	tuples := make([]security.RelationTuple, 0, 1+len(permissions))
-
-	tuples = append(tuples, security.RelationTuple{
+	err := auth.WriteTuple(ctx, security.RelationTuple{
 		Object:   security.ObjectRef{Namespace: "service_geolocation", ID: tenancyPath},
 		Relation: role,
 		Subject:  security.SubjectRef{Namespace: "profile_user", ID: profileID},
 	})
-	for _, perm := range permissions {
-		tuples = append(tuples, security.RelationTuple{
-			Object:   security.ObjectRef{Namespace: "service_geolocation", ID: tenancyPath},
-			Relation: "granted_" + perm,
-			Subject:  security.SubjectRef{Namespace: "profile_user", ID: profileID},
-		})
-	}
-
-	err := auth.WriteTuples(ctx, tuples)
 	bs.Require().NoError(err, "failed to seed tenant role")
 }
 

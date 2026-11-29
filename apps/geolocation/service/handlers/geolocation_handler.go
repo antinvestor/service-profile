@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"connectrpc.com/connect/v2"
+	"github.com/antinvestor/common/v3/permissions"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/security"
@@ -15,8 +16,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"gorm.io/gorm"
 
-	"buf.build/gen/go/antinvestor/geolocation/connectrpc/go/v2/geolocation/v1/geolocationv1connect"
-	geolocationv1 "buf.build/gen/go/antinvestor/geolocation/protocolbuffers/go/geolocation/v1"
+	geolocationv1 "github.com/antinvestor/service-profile/geolocation/v1"
+	"github.com/antinvestor/service-profile/geolocation/v1/geolocationv1connect"
 
 	"github.com/antinvestor/service-profile/apps/geolocation/service/business"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/observability"
@@ -75,8 +76,11 @@ func (s *GeolocationServer) IngestLocations(
 ) (*geolocationv1.IngestLocationsResponse, error) {
 	claims := security.ClaimsFromContext(ctx)
 	if sub, _ := claims.GetSubject(); sub != req.GetSubjectId() {
-		if err := s.checker.Check(ctx, "location_ingest"); err != nil {
-			return nil, authorizer.ToConnectError(err)
+		if err := s.requirePermissions(
+			ctx,
+			geolocationv1connect.GeolocationServiceIngestLocationsProcedure,
+		); err != nil {
+			return nil, err
 		}
 	}
 
@@ -91,8 +95,8 @@ func (s *GeolocationServer) CreateArea(
 	ctx context.Context,
 	req *geolocationv1.CreateAreaRequest,
 ) (*geolocationv1.CreateAreaResponse, error) {
-	if err := s.checker.Check(ctx, "geolocation_manage"); err != nil {
-		return nil, authorizer.ToConnectError(err)
+	if err := s.requirePermissions(ctx, geolocationv1connect.GeolocationServiceCreateAreaProcedure); err != nil {
+		return nil, err
 	}
 
 	area, err := s.areaBiz.CreateArea(ctx, req)
@@ -227,8 +231,11 @@ func (s *GeolocationServer) GetSubjectRouteAssignments(
 	subjectID := req.GetSubjectId()
 	claims := security.ClaimsFromContext(ctx)
 	if sub, _ := claims.GetSubject(); sub != subjectID {
-		if err := s.checker.Check(ctx, "geolocation_view"); err != nil {
-			return nil, authorizer.ToConnectError(err)
+		if err := s.requirePermissions(
+			ctx,
+			geolocationv1connect.GeolocationServiceGetSubjectRouteAssignmentsProcedure,
+		); err != nil {
+			return nil, err
 		}
 	}
 
@@ -246,8 +253,8 @@ func (s *GeolocationServer) GetTrack(
 	subjectID := req.GetSubjectId()
 	claims := security.ClaimsFromContext(ctx)
 	if sub, _ := claims.GetSubject(); sub != subjectID {
-		if err := s.checker.Check(ctx, "geolocation_view"); err != nil {
-			return nil, authorizer.ToConnectError(err)
+		if err := s.requirePermissions(ctx, geolocationv1connect.GeolocationServiceGetTrackProcedure); err != nil {
+			return nil, err
 		}
 	}
 
@@ -265,8 +272,11 @@ func (s *GeolocationServer) GetSubjectEvents(
 	subjectID := req.GetSubjectId()
 	claims := security.ClaimsFromContext(ctx)
 	if sub, _ := claims.GetSubject(); sub != subjectID {
-		if err := s.checker.Check(ctx, "geolocation_view"); err != nil {
-			return nil, authorizer.ToConnectError(err)
+		if err := s.requirePermissions(
+			ctx,
+			geolocationv1connect.GeolocationServiceGetSubjectEventsProcedure,
+		); err != nil {
+			return nil, err
 		}
 	}
 
@@ -281,6 +291,10 @@ func (s *GeolocationServer) GetAreaSubjects(
 	ctx context.Context,
 	req *geolocationv1.GetAreaSubjectsRequest,
 ) (*geolocationv1.GetAreaSubjectsResponse, error) {
+	if err := s.requirePermissions(ctx, geolocationv1connect.GeolocationServiceGetAreaSubjectsProcedure); err != nil {
+		return nil, err
+	}
+
 	subjects, err := s.trackBiz.GetAreaSubjects(ctx, req)
 	if err != nil {
 		return nil, s.cleanErr(ctx, err)
@@ -292,12 +306,10 @@ func (s *GeolocationServer) GetNearbySubjects(
 	ctx context.Context,
 	req *geolocationv1.GetNearbySubjectsRequest,
 ) (*geolocationv1.GetNearbySubjectsResponse, error) {
-	subjectID := req.GetSubjectId()
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != subjectID {
-		if err := s.checker.Check(ctx, "geolocation_view"); err != nil {
-			return nil, authorizer.ToConnectError(err)
-		}
+	// No self-access bypass: the response lists other subjects' ids, distances
+	// and last-seen times even when the caller asks about itself.
+	if err := s.requirePermissions(ctx, geolocationv1connect.GeolocationServiceGetNearbySubjectsProcedure); err != nil {
+		return nil, err
 	}
 
 	subjects, err := s.proximityBiz.GetNearbySubjects(ctx, req)
@@ -316,6 +328,32 @@ func (s *GeolocationServer) GetNearbyAreas(
 		return nil, s.cleanErr(ctx, err)
 	}
 	return &geolocationv1.GetNearbyAreasResponse{Data: areas}, nil
+}
+
+// procedurePermissions holds the permissions the proto manifest declares for
+// each RPC. Handlers that check permissions inline (the self-bypass RPCs and
+// the RPCs that list other subjects, all removed from the interceptor's
+// procedure map) look their permission up here so the inline check can never
+// name a relation the generated OPL lacks.
+//
+//nolint:gochecknoglobals // immutable, derived once from the compiled proto descriptor
+var procedurePermissions = permissions.BuildProcedureMap(
+	geolocationv1.File_geolocation_v1_geolocation_proto.Services().ByName("GeolocationService"),
+)
+
+// requirePermissions checks every permission the manifest declares for the
+// procedure. A procedure without declared permissions fails closed.
+func (s *GeolocationServer) requirePermissions(ctx context.Context, procedure string) error {
+	perms := procedurePermissions[procedure]
+	if len(perms) == 0 {
+		return connect.NewError(connect.CodeInternal, "no permission declared for "+procedure)
+	}
+	for _, perm := range perms {
+		if err := s.checker.Check(ctx, perm); err != nil {
+			return authorizer.ToConnectError(err)
+		}
+	}
+	return nil
 }
 
 func (s *GeolocationServer) cleanErr(ctx context.Context, err error) error {
