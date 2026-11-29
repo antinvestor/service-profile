@@ -161,3 +161,41 @@ func TestSanitize_EnumEnforcement(t *testing.T) {
 	// job_types enum has "Full-time" - full-time should match
 	require.Equal(t, []string{"Full-time"}, out["job_types"])
 }
+
+func TestBuildExtractPrompt_PageContextIsShownButNotEvidence(t *testing.T) {
+	def := placementLikeContext()
+	listing := "CURRENT LISTING\nTitle: Data Analyst\n\nDescription:\n" + strings.Repeat("SQL and dbt. ", 900)
+	ev := engine.Evidence{
+		Context: []engine.Document{{Name: "opportunity", Kind: "listing", Text: listing}},
+	}
+	prompt := engine.BuildExtractPrompt(def, engine.Fields{}, []string{"capabilities"}, ev, "Am I a fit?")
+
+	require.Contains(t, prompt, "## page_context (this turn only)")
+	require.Contains(t, prompt, "Title: Data Analyst")
+	require.Less(t, strings.Count(prompt, "SQL and dbt."), 900, "page context is truncated")
+
+	corpus := engine.BuildUserCorpus(ev, "Am I a fit?")
+	require.NotContains(t, corpus, "Data Analyst", "page context is not user evidence")
+
+	fields := engine.ApplyDocuments(def, engine.Fields{}, ev.Documents)
+	require.NotContains(t, fields, "capabilities", "page context never fills a field")
+}
+
+func TestTurn_PageContextNeverFillsFields(t *testing.T) {
+	def := placementLikeContext()
+	agent := engine.NewAgent(nil)
+	listing := strings.Repeat("Five years of SQL, dbt and Looker required. ", 20)
+	res, err := agent.Turn(context.Background(), def, engine.TurnInput{
+		Message: "Am I a fit?",
+		Evidence: engine.Evidence{
+			Context: []engine.Document{{Name: "opportunity", Kind: "listing", Text: listing}},
+		},
+	})
+	require.NoError(t, err)
+	require.NotContains(t, res.Fields, "capabilities")
+	require.NotContains(t, res.Fields, "opportunity")
+	require.NotContains(t, res.Fields, "listing")
+	for _, m := range res.Messages {
+		require.NotContains(t, m.Content, "Looker")
+	}
+}

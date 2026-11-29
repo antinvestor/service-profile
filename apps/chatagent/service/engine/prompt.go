@@ -6,6 +6,12 @@ import (
 	"strings"
 )
 
+// Page context is bounded per turn: a few documents of a few thousand runes.
+const (
+	maxContextDocs     = 3
+	maxContextDocRunes = 8_000
+)
+
 // BuildExtractPrompt constructs a generic, context-driven extraction prompt.
 // Product differences live entirely in ContextDef (purpose, fields, extract_rules).
 func BuildExtractPrompt(def ContextDef, prior Fields, missing []string, evidence Evidence, latest string) string {
@@ -77,6 +83,21 @@ func BuildExtractPrompt(def ContextDef, prior Fields, missing []string, evidence
 				firstNonEmpty(d.Name, "document"),
 				firstNonEmpty(d.Kind, "text"),
 				truncateRunes(d.Text, 12_000))
+		}
+	}
+
+	if len(evidence.Context) > 0 {
+		b.WriteString("## page_context (this turn only)\n")
+		b.WriteString("What the subject is looking at right now. It describes the page, not the subject: " +
+			"use it to answer, never as a source of field values.\n\n")
+		for i, d := range evidence.Context {
+			if i >= maxContextDocs {
+				break
+			}
+			fmt.Fprintf(&b, "### %s (%s)\n%s\n\n",
+				firstNonEmpty(d.Name, "context"),
+				firstNonEmpty(d.Kind, "text"),
+				truncateRunes(d.Text, maxContextDocRunes))
 		}
 	}
 

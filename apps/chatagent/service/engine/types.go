@@ -83,6 +83,10 @@ type Evidence struct {
 	Messages []Message `json:"messages,omitempty"`
 	// Structured are non-free-text answers from this turn (widgets).
 	Structured Fields `json:"structured,omitempty"`
+	// Context is page context for this turn only (e.g. a listing in view). It
+	// is shown to the model but is not evidence about the subject: it is never
+	// folded into fields, added to the user corpus, or stored.
+	Context []Document `json:"context,omitempty"`
 }
 
 // TurnInput is one collection step.

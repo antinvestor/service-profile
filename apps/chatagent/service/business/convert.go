@@ -173,6 +173,29 @@ func protoDocs(docs []*chatagentv1.DocumentEvidence) []engine.Document {
 	return out
 }
 
+// maxStoredDocs bounds a session's document bag.
+const maxStoredDocs = 8
+
+// mergeDocs adds docs to a session's bag: a document with the same name and
+// kind as a stored one replaces it, so re-sending a document never grows the
+// bag, and only the newest maxStoredDocs are kept.
+func mergeDocs(stored, docs []engine.Document) []engine.Document {
+	out := make([]engine.Document, 0, len(stored)+len(docs))
+	for _, d := range append(append([]engine.Document(nil), stored...), docs...) {
+		for i, o := range out {
+			if o.Name == d.Name && o.Kind == d.Kind {
+				out = append(out[:i], out[i+1:]...)
+				break
+			}
+		}
+		out = append(out, d)
+	}
+	if len(out) > maxStoredDocs {
+		out = out[len(out)-maxStoredDocs:]
+	}
+	return out
+}
+
 func protoMessages(msgs []*chatagentv1.ChatMessage) []engine.Message {
 	out := make([]engine.Message, 0, len(msgs))
 	for _, m := range msgs {

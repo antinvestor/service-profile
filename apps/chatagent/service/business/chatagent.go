@@ -289,9 +289,9 @@ func (b *chatAgentBusiness) Turn(
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "session ended")
 	}
 
-	newDocs := protoDocs(req.GetDocuments())
-	// Merge new docs into stored document bag.
-	allDocs := append(docsFromJSONMap(sess.Documents), newDocs...)
+	// Merge new docs into the stored document bag; context documents are
+	// for this turn only and are never stored.
+	allDocs := mergeDocs(docsFromJSONMap(sess.Documents), protoDocs(req.GetDocuments()))
 	sess.Documents = docsToJSONMap(allDocs)
 
 	evidence := engine.Evidence{
@@ -299,6 +299,7 @@ func (b *chatAgentBusiness) Turn(
 		Documents:  allDocs,
 		Messages:   msgs,
 		Structured: structToFields(req.GetStructured()),
+		Context:    protoDocs(req.GetContextDocuments()),
 	}
 
 	res, err := b.agent.Turn(ctx, def, engine.TurnInput{

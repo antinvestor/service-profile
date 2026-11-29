@@ -272,8 +272,13 @@ message TurnRequest {
   string message = 2;
   // Structured answers this turn (e.g. linkedin URL, form widgets).
   google.protobuf.Struct structured = 3;
-  // Additional documents this turn (e.g. newly uploaded CV text).
+  // Additional documents this turn (e.g. newly uploaded CV text). Kept in the
+  // session and used as evidence on every later turn.
   repeated DocumentEvidence documents = 4;
+  // Page context for this turn only (e.g. the listing the subject is viewing).
+  // Shown to the model for this turn, never stored in the session, never
+  // folded into fields, and never treated as evidence about the subject.
+  repeated DocumentEvidence context_documents = 5;
 }
 
 message TurnResponse {
