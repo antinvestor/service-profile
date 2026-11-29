@@ -2,6 +2,7 @@ package business
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/pitabwire/frame/v3/data"
@@ -178,7 +179,8 @@ const maxStoredDocs = 8
 
 // mergeDocs adds docs to a session's bag: a document with the same name and
 // kind as a stored one replaces it, so re-sending a document never grows the
-// bag, and only the newest maxStoredDocs are kept.
+// bag. Over maxStoredDocs, the oldest documents go first, but a CV (kind
+// "cv") is never evicted for another document.
 func mergeDocs(stored, docs []engine.Document) []engine.Document {
 	out := make([]engine.Document, 0, len(stored)+len(docs))
 	for _, d := range append(append([]engine.Document(nil), stored...), docs...) {
@@ -190,8 +192,12 @@ func mergeDocs(stored, docs []engine.Document) []engine.Document {
 		}
 		out = append(out, d)
 	}
-	if len(out) > maxStoredDocs {
-		out = out[len(out)-maxStoredDocs:]
+	for len(out) > maxStoredDocs {
+		i := slices.IndexFunc(out, func(d engine.Document) bool { return !strings.EqualFold(d.Kind, "cv") })
+		if i < 0 {
+			i = 0 // only CVs left: drop the oldest
+		}
+		out = append(out[:i], out[i+1:]...)
 	}
 	return out
 }

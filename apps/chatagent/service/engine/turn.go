@@ -52,6 +52,9 @@ func (a *Agent) Turn(ctx context.Context, def ContextDef, in TurnInput) (TurnRes
 			log.WithError(perr).Error("chatagent: LLM JSON parse failed")
 			return TurnResult{}, fmt.Errorf("chatagent: llm response unusable: %w", perr)
 		}
+		// Page context is never evidence: drop values the model could only
+		// have taken from it.
+		extracted = DropPageOnlyValues(extracted, fields, in.Evidence, msg)
 		fields = MergeFields(fields, extracted)
 		fields = Sanitize(def, fields)
 		llmReply = strings.TrimSpace(reply)

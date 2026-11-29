@@ -263,3 +263,27 @@ func TestBuildExtractPrompt_HistoryKeepsTheNewestTurns(t *testing.T) {
 	require.NotContains(t, conv, "turn-00", "the oldest turns are dropped over budget")
 	require.Less(t, strings.Index(conv, "turn-38"), strings.Index(conv, "turn-39"), "turns stay in order")
 }
+
+func TestDropPageOnlyValues(t *testing.T) {
+	ev := engine.Evidence{
+		Context: []engine.Document{
+			{Text: "Senior Accountant in Nairobi, Kenya. Pays KES 150,000. Skills: SQL, Excel."},
+		},
+		Messages: []engine.Message{{Role: "user", Content: "I know Excel well"}},
+	}
+	got := engine.DropPageOnlyValues(engine.Fields{
+		"target_job_title": "Senior Accountant",
+		"country":          "Kenya",
+		"salary_min":       json.Number("150000"),
+		"skills":           []any{"SQL", "Excel"},
+		"job_types":        []any{"Full-time"},
+	}, engine.Fields{}, ev, "what does it pay?")
+	require.Equal(t, engine.Fields{
+		"skills":    []any{"Excel"},
+		"job_types": []any{"Full-time"},
+	}, got, "listing-only values dropped; stated or page-absent values kept")
+
+	same := engine.Fields{"target_job_title": "Senior Accountant"}
+	require.Equal(t, same, engine.DropPageOnlyValues(same, engine.Fields{}, engine.Evidence{}, "x"),
+		"no page context: nothing to drop")
+}
