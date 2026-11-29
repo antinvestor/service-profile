@@ -142,6 +142,7 @@ func (bs *ProfileBaseTestSuite) CreateService(
 
 	ctx, svc := frame.NewServiceWithContext(t.Context(), frame.WithName("profile tests"),
 		frame.WithConfig(&cfg),
+		frame.WithSystemPrincipalAllowGlobal(business.SelfAccessPrincipal),
 		frame.WithTenancyProvider(rlsProv),
 		frame.WithDatastore(pool.WithTraceConfig(&cfg)),
 		frametests.WithNoopDriver())

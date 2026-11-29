@@ -45,7 +45,7 @@ func (r *propertyEntryRepository) LatestGlobalByProfile(
 	err := r.Pool().DB(unscopedCtx, true).
 		Raw(`SELECT DISTINCT ON (key) * FROM property_entries
 			 WHERE profile_id = ? AND scoped = FALSE AND deleted_at IS NULL
-			 ORDER BY key, created_at DESC`, profileID).
+			 ORDER BY key, created_at DESC, id DESC`, profileID).
 		Scan(&entries).Error
 	return entries, err
 }
@@ -60,7 +60,7 @@ func (r *propertyEntryRepository) LatestScopedByProfileAndPartition(
 	err := r.Pool().DB(unscopedCtx, true).
 		Raw(`SELECT DISTINCT ON (key) * FROM property_entries
 			 WHERE profile_id = ? AND scoped = TRUE AND partition_id = ? AND deleted_at IS NULL
-			 ORDER BY key, created_at DESC`, profileID, partitionID).
+			 ORDER BY key, created_at DESC, id DESC`, profileID, partitionID).
 		Scan(&entries).Error
 	return entries, err
 }

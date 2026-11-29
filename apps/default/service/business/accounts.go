@@ -23,7 +23,6 @@ import (
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 
 	"connectrpc.com/connect/v2"
-	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/util"
 	"gorm.io/gorm"
 
@@ -99,10 +98,8 @@ type accountBusiness struct {
 type ServiceCheck func(ctx context.Context) bool
 
 func (ab *accountBusiness) Visible(ctx context.Context, profileID string) bool {
-	if claims := security.ClaimsFromContext(ctx); claims != nil {
-		if sub, _ := claims.GetSubject(); sub != "" && sub == profileID {
-			return true
-		}
+	if IsSelf(ctx, profileID) {
+		return true
 	}
 	return ab.isService != nil && ab.isService(ctx)
 }
