@@ -248,3 +248,80 @@ func (s *ProfilePartitionSuite) TestForeignTenantCannotReachProfile() {
 		assert.Empty(t, after.GetData().GetAddresses())
 	})
 }
+
+// serviceAccountClaims mirrors a service-account access token after frame's
+// JWT authenticator: wire sub is the client id, the token hook copies the
+// service account's profile_id, and NormalizeIdentity makes it the subject.
+// The profile_id is whatever the service-account row holds, so it must never
+// be taken as proof of being that person.
+func serviceAccountClaims(
+	ctx context.Context, tenantID, partitionID, profileID string, roles []string, ext map[string]any,
+) context.Context {
+	claims := &security.AuthenticationClaims{
+		TenantID:    tenantID,
+		PartitionID: partitionID,
+		Roles:       roles,
+		ProfileID:   profileID,
+		Ext:         ext,
+	}
+	claims.Subject = "client-" + util.RandomAlphaNumericString(8)
+	claims.NormalizeIdentity()
+	return claims.ClaimsToContext(ctx)
+}
+
+// TestServiceAccountCannotImpersonateProfile: a service account whose
+// profile_id names someone else's profile gains neither the self-access
+// elevation nor the self permission bypass, in another tenant or in the
+// profile's own tenancy.
+func (s *ProfilePartitionSuite) TestServiceAccountCannotImpersonateProfile() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newPartitionFixture(t, dep)
+		victimID := f.victim.GetId()
+		foreignTenant, foreignPart := util.IDString(), util.IDString()
+
+		saID := map[string]any{"service_account_id": util.IDString()}
+		testCases := []struct {
+			name     string
+			tenantID string
+			part     string
+			roles    []string
+			ext      map[string]any
+		}{
+			{name: "external SA of another tenant", tenantID: foreignTenant, part: foreignPart,
+				roles: []string{"external"}, ext: saID},
+			{name: "internal SA of another tenant", tenantID: foreignTenant, part: foreignPart,
+				roles: []string{security.ConstantSystemInternalRole}, ext: saID},
+			{name: "SA marked only by service_account_id", tenantID: foreignTenant, part: foreignPart,
+				roles: []string{"user"}, ext: saID},
+			{name: "external SA without service_account_id", tenantID: foreignTenant, part: foreignPart,
+				roles: []string{"external"}},
+			{name: "external SA in the profile's own tenancy", tenantID: f.homeTenant, part: f.homePart,
+				roles: []string{"external"}, ext: saID},
+		}
+
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				saCtx := bindLikeInterceptor(
+					serviceAccountClaims(f.ctx, tc.tenantID, tc.part, victimID, tc.roles, tc.ext), t)
+
+				got, err := f.server.GetById(saCtx, &profilev1.GetByIdRequest{Id: victimID})
+				require.Error(t, err, "service account read the profile through its profile_id claim")
+				assert.Empty(t, got.GetData().GetId())
+
+				props, err := structpb.NewStruct(map[string]any{"name": "PWNED"})
+				require.NoError(t, err)
+				_, err = f.server.Update(saCtx, &profilev1.UpdateRequest{Id: victimID, Properties: props})
+				require.Error(t, err, "service account updated the profile through its profile_id claim")
+
+				evil := strings.ToLower(util.RandomAlphaNumericString(10)) + "@sa.testing.com"
+				_, err = f.server.AddContact(saCtx, &profilev1.AddContactRequest{Id: victimID, Contact: evil})
+				require.Error(t, err, "service account added a contact through its profile_id claim")
+
+				home, err := f.server.GetById(f.serviceCtx, &profilev1.GetByIdRequest{Id: victimID})
+				require.NoError(t, err)
+				assert.NotEqual(t, "PWNED", home.GetData().GetProperties().AsMap()["name"])
+				assert.Len(t, home.GetData().GetContacts(), 1)
+			})
+		}
+	})
+}

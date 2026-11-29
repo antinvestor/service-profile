@@ -26,26 +26,40 @@ import (
 )
 
 func TestSelfAccessContext(t *testing.T) {
-	withSubject := func(sub string) context.Context {
-		claims := &security.AuthenticationClaims{TenantID: "t", PartitionID: "p"}
+	claimsCtx := func(sub, tenantID, partitionID string, roles []string, ext map[string]any) context.Context {
+		claims := &security.AuthenticationClaims{
+			TenantID: tenantID, PartitionID: partitionID, Roles: roles, Ext: ext,
+		}
 		claims.Subject = sub
 		return claims.ClaimsToContext(context.Background())
 	}
+	person := func(sub string) context.Context { return claimsCtx(sub, "t", "p", []string{"user"}, nil) }
 
 	testCases := []struct {
 		name     string
 		ctx      context.Context
 		target   string
+		self     bool
 		elevated bool
 	}{
-		{name: "subject addressing itself", ctx: withSubject("p1"), target: "p1", elevated: true},
-		{name: "subject addressing another profile", ctx: withSubject("p1"), target: "p2"},
-		{name: "empty target never matches", ctx: withSubject(""), target: ""},
+		{name: "person addressing itself", ctx: person("p1"), target: "p1", self: true, elevated: true},
+		{name: "person addressing another profile", ctx: person("p1"), target: "p2"},
+		{name: "empty target never matches", ctx: person(""), target: ""},
 		{name: "no claims", ctx: context.Background(), target: "p1"},
+		{name: "internal service account", target: "p1",
+			ctx: claimsCtx("p1", "t", "p", []string{"internal"}, nil)},
+		{name: "external service account", target: "p1",
+			ctx: claimsCtx("p1", "t", "p", []string{"External"}, nil)},
+		{name: "token carrying service_account_id", target: "p1",
+			ctx: claimsCtx("p1", "t", "p", []string{"user"}, map[string]any{"service_account_id": "sa1"})},
+		{name: "person without tenant is not elevated", target: "p1", self: true,
+			ctx: claimsCtx("p1", "", "p", []string{"user"}, nil)},
+		{name: "person without partition is not elevated", target: "p1", self: true,
+			ctx: claimsCtx("p1", "t", "", []string{"user"}, nil)},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			assert.Equal(t, tc.elevated, business.IsSelf(tc.ctx, tc.target))
+			assert.Equal(t, tc.self, business.IsSelf(tc.ctx, tc.target))
 			sp, ok := tenancy.SystemPrincipalFromContext(business.SelfAccessContext(tc.ctx, tc.target))
 			assert.Equal(t, tc.elevated, ok)
 			if tc.elevated {

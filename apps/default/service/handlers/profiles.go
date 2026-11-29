@@ -330,8 +330,7 @@ func (ps *ProfileServer) AddAddress(
 	ctx context.Context,
 	request *profilev1.AddAddressRequest,
 ) (*profilev1.AddAddressResponse, error) {
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != request.GetId() {
+	if !business.IsSelf(ctx, request.GetId()) {
 		if err := ps.checker.Check(ctx, "contact_manage"); err != nil {
 			return nil, authorizer.ToConnectError(err)
 		}
@@ -358,8 +357,7 @@ func (ps *ProfileServer) AddContact(
 	ctx context.Context,
 	request *profilev1.AddContactRequest,
 ) (*profilev1.AddContactResponse, error) {
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != request.GetId() {
+	if !business.IsSelf(ctx, request.GetId()) {
 		if err := ps.checker.Check(ctx, "contact_manage"); err != nil {
 			return nil, authorizer.ToConnectError(err)
 		}
@@ -497,8 +495,7 @@ func (ps *ProfileServer) RemoveContact(
 	ctx context.Context,
 	request *profilev1.RemoveContactRequest,
 ) (*profilev1.RemoveContactResponse, error) {
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != request.GetId() {
+	if !business.IsSelf(ctx, request.GetId()) {
 		if err := ps.checker.Check(ctx, "contact_manage"); err != nil {
 			return nil, authorizer.ToConnectError(err)
 		}
@@ -520,8 +517,7 @@ func (ps *ProfileServer) SearchRoster(
 	request *profilev1.SearchRosterRequest,
 	stream profilev1connect.ProfileServiceSearchRosterServerStream,
 ) error {
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != request.GetProfileId() {
+	if !business.IsSelf(ctx, request.GetProfileId()) {
 		if err := ps.checker.Check(ctx, "roster_manage"); err != nil {
 			return authorizer.ToConnectError(err)
 		}
@@ -596,8 +592,7 @@ func (ps *ProfileServer) AddRelationship(
 	ctx context.Context,
 	request *profilev1.AddRelationshipRequest,
 ) (*profilev1.AddRelationshipResponse, error) {
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != request.GetId() {
+	if !business.IsSelf(ctx, request.GetId()) {
 		if err := ps.checker.Check(ctx, "relationship_manage"); err != nil {
 			return nil, authorizer.ToConnectError(err)
 		}
@@ -639,8 +634,7 @@ func (ps *ProfileServer) ListRelationship(
 	request *profilev1.ListRelationshipRequest,
 	stream profilev1connect.ProfileServiceListRelationshipServerStream,
 ) error {
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != request.GetPeerId() {
+	if !business.IsSelf(ctx, request.GetPeerId()) {
 		if err := ps.checker.Check(ctx, "relationship_manage"); err != nil {
 			return authorizer.ToConnectError(err)
 		}

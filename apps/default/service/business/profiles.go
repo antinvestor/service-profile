@@ -396,9 +396,14 @@ func (pb *profileBusiness) UpdateProfileProperties(
 		}
 		profile.Properties = newProps
 
-		_, updateErr := pb.profileRepo.Update(ctx, profile, "properties")
+		affected, updateErr := pb.profileRepo.Update(ctx, profile, "properties")
 		if updateErr != nil {
 			return nil, data.ErrorConvertToAPI(updateErr)
+		}
+		// Row-level tenancy hides rows instead of failing: an update that
+		// reached no row must not be reported as applied.
+		if affected == 0 {
+			return nil, data.ErrorConvertToAPI(gorm.ErrRecordNotFound)
 		}
 	}
 
