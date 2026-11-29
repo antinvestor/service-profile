@@ -57,6 +57,9 @@ func main() {
 	ctx, svc := frame.NewServiceWithContext(
 		ctx,
 		frame.WithConfig(&cfg),
+		// Must precede WithDatastore: the tenancy provider reads the
+		// allowlist when it is built.
+		frame.WithSystemPrincipalAllowGlobal(business.SelfAccessPrincipal),
 		frame.WithDatastore(),
 	)
 	defer svc.Stop(ctx)

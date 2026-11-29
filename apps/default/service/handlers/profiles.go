@@ -122,14 +122,16 @@ func NewProfileServer(
 //nolint:revive,staticcheck // server implementation
 func (ps *ProfileServer) GetById(ctx context.Context,
 	request *profilev1.GetByIdRequest) (*profilev1.GetByIdResponse, error) {
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != request.GetId() {
+	if !business.IsSelf(ctx, request.GetId()) {
 		if err := ps.checker.Check(ctx, "profile_view"); err != nil {
 			return nil, authorizer.ToConnectError(err)
 		}
 	}
 
-	profileObj, err := ps.profileBusiness.GetByID(ctx, request.GetId())
+	// Only a subject reading itself leaves its tenancy: the profile may live
+	// in the partition that created it, not the one the token names.
+	selfCtx := business.SelfAccessContext(ctx, request.GetId())
+	profileObj, err := ps.profileBusiness.GetByID(selfCtx, request.GetId())
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
 	}
@@ -253,14 +255,14 @@ func (ps *ProfileServer) Update(
 	ctx context.Context,
 	request *profilev1.UpdateRequest,
 ) (*profilev1.UpdateResponse, error) {
-	claims := security.ClaimsFromContext(ctx)
-	if sub, _ := claims.GetSubject(); sub != request.GetId() {
+	if !business.IsSelf(ctx, request.GetId()) {
 		if err := ps.checker.Check(ctx, "profile_update"); err != nil {
 			return nil, authorizer.ToConnectError(err)
 		}
 	}
 
-	profileObj, err := ps.profileBusiness.UpdateProfile(ctx, request)
+	selfCtx := business.SelfAccessContext(ctx, request.GetId())
+	profileObj, err := ps.profileBusiness.UpdateProfile(selfCtx, request)
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
 	}

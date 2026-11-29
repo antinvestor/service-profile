@@ -6,6 +6,7 @@ import (
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/workerpool"
 	"gorm.io/gorm/clause"
 
@@ -71,7 +72,7 @@ func (ar *relationshipRepository) RelationshipTypeByID(
 	profileTypeID string,
 ) (*models.RelationshipType, error) {
 	// Relationship types are global seed data. Skip tenancy scoping.
-	unscopedCtx := unscoped(ctx)
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
 	relationshipType := &models.RelationshipType{}
 	err := ar.Pool().DB(unscopedCtx, true).First(relationshipType, "id = ?", profileTypeID).Error
 	return relationshipType, err
@@ -82,7 +83,7 @@ func (ar *relationshipRepository) RelationshipType(
 	profileType profilev1.RelationshipType,
 ) (*models.RelationshipType, error) {
 	// Relationship types are global seed data. Skip tenancy scoping.
-	unscopedCtx := unscoped(ctx)
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
 	relationshipTypeUID := models.RelationshipTypeIDMap[profileType]
 	relationshipTypeM := &models.RelationshipType{}
 	err := ar.Pool().DB(unscopedCtx, true).First(relationshipTypeM, "uid = ?", relationshipTypeUID).Error

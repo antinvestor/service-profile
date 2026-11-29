@@ -28,6 +28,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
+	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/antinvestor/service-profile/apps/default/config"
 	"github.com/antinvestor/service-profile/apps/default/service/authz"
@@ -66,59 +67,184 @@ func internalServiceClaims(ctx context.Context, tenantID, partitionID, subject s
 	return claims.ClaimsToContext(ctx)
 }
 
-// TestSelfReadAcrossPartitions reproduces a first sign-in to a product SPA:
-// the authentication service creates the person in its home partition, then
-// the user's token names the product partition. The user must read their
-// own profile; a stranger in that partition must still be refused.
-func (s *ProfilePartitionSuite) TestSelfReadAcrossPartitions() {
+// partitionFixture is a person created by the authentication service bot
+// in its home tenancy, as on a first sign-in.
+type partitionFixture struct {
+	server     *handlers.ProfileServer
+	ctx        context.Context
+	serviceCtx context.Context
+	homeTenant string
+	homePart   string
+	victim     *profilev1.ProfileObject
+	contact    string
+}
+
+func (s *ProfilePartitionSuite) newPartitionFixture(t *testing.T, dep *definition.DependencyOption) *partitionFixture {
+	ctx, svc := s.CreateService(t, dep)
+	cfg, ok := svc.Config().(*config.ProfileConfig)
+	require.True(t, ok)
+
+	server := handlers.NewProfileServer(ctx, svc, testDEK(t, cfg), s.GetNotificationCli(t),
+		s.FunctionChecker, tests.NewTestDeriver(t))
+
+	homeTenant, homePart := util.IDString(), util.IDString()
+	serviceID := "svc-" + util.RandomAlphaNumericString(8)
+	serviceCtx := bindLikeInterceptor(internalServiceClaims(ctx, homeTenant, homePart, serviceID), t)
+	s.SeedTenantRole(serviceCtx, svc, homeTenant, homePart, serviceID, authz.RoleService)
+
+	contact := strings.ToLower(util.RandomAlphaNumericString(10)) + "@partition.testing.com"
+	created, err := server.Create(serviceCtx, &profilev1.CreateRequest{
+		Type:    profilev1.ProfileType_PERSON,
+		Contact: contact,
+	})
+	require.NoError(t, err)
+	require.NotEmpty(t, created.GetData().GetId())
+
+	return &partitionFixture{
+		server: server, ctx: ctx, serviceCtx: serviceCtx,
+		homeTenant: homeTenant, homePart: homePart,
+		victim: created.GetData(), contact: contact,
+	}
+}
+
+// TestSelfAccessAcrossPartitions: the person's token names a product
+// partition, not the one the profile was created in. They must still read
+// their own profile (contacts and accounts included) and update it.
+func (s *ProfilePartitionSuite) TestSelfAccessAcrossPartitions() {
 	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
-		ctx, svc := s.CreateService(t, dep)
-		cfg, ok := svc.Config().(*config.ProfileConfig)
-		require.True(t, ok)
-
-		server := handlers.NewProfileServer(ctx, svc, testDEK(t, cfg), s.GetNotificationCli(t),
-			s.FunctionChecker, tests.NewTestDeriver(t))
-
-		homeTenant, homePartition := util.IDString(), util.IDString()
-		serviceID := "svc-" + util.RandomAlphaNumericString(8)
-		serviceCtx := bindLikeInterceptor(internalServiceClaims(ctx, homeTenant, homePartition, serviceID), t)
-		s.SeedTenantRole(serviceCtx, svc, homeTenant, homePartition, serviceID, authz.RoleService)
-
-		contact := strings.ToLower(util.RandomAlphaNumericString(10)) + "@partition.testing.com"
-		created, err := server.Create(serviceCtx, &profilev1.CreateRequest{
-			Type:    profilev1.ProfileType_PERSON,
-			Contact: contact,
-		})
-		require.NoError(t, err)
-		profileID := created.GetData().GetId()
-		require.NotEmpty(t, profileID)
+		f := s.newPartitionFixture(t, dep)
+		profileID := f.victim.GetId()
 
 		testCases := []struct {
 			name      string
 			tenantID  string
 			partition string
 		}{
-			{name: "product partition of the same tenant", tenantID: homeTenant, partition: util.IDString()},
+			{name: "product partition of the same tenant", tenantID: f.homeTenant, partition: util.IDString()},
 			{name: "partition of another tenant", tenantID: util.IDString(), partition: util.IDString()},
 		}
 
 		for _, tc := range testCases {
 			t.Run(tc.name, func(t *testing.T) {
-				userCtx := bindLikeInterceptor(s.WithAuthClaims(ctx, tc.tenantID, tc.partition, profileID), t)
+				userCtx := bindLikeInterceptor(s.WithAuthClaims(f.ctx, tc.tenantID, tc.partition, profileID), t)
 
-				own, getErr := server.GetById(userCtx, &profilev1.GetByIdRequest{Id: profileID})
-				require.NoError(t, getErr, "a user must read their own profile from any partition")
+				own, err := f.server.GetById(userCtx, &profilev1.GetByIdRequest{Id: profileID})
+				require.NoError(t, err, "a user must read their own profile from any partition")
 				assert.Equal(t, profileID, own.GetData().GetId())
 				assert.Equal(t, profilev1.ProfileType_PERSON, own.GetData().GetType())
 				require.Len(t, own.GetData().GetContacts(), 1, "own contacts are part of the profile")
-				assert.Equal(t, contact, own.GetData().GetContacts()[0].GetDetail())
+				assert.Equal(t, f.contact, own.GetData().GetContacts()[0].GetDetail())
+				assert.Len(t, own.GetData().GetAccounts(), 1, "own accounts are part of the profile")
+
+				name := "Self " + util.RandomAlphaNumericString(6)
+				props, err := structpb.NewStruct(map[string]any{"name": name})
+				require.NoError(t, err)
+				updated, err := f.server.Update(userCtx, &profilev1.UpdateRequest{Id: profileID, Properties: props})
+				require.NoError(t, err)
+				assert.Equal(t, name, updated.GetData().GetProperties().AsMap()["name"])
+
+				// The write reached the stored profile, not just the response.
+				home, err := f.server.GetById(f.serviceCtx, &profilev1.GetByIdRequest{Id: profileID})
+				require.NoError(t, err)
+				assert.Equal(t, name, home.GetData().GetProperties().AsMap()["name"])
 
 				strangerID := "stranger-" + util.RandomAlphaNumericString(6)
-				strangerCtx := bindLikeInterceptor(s.WithAuthClaims(ctx, tc.tenantID, tc.partition, strangerID), t)
-				_, getErr = server.GetById(strangerCtx, &profilev1.GetByIdRequest{Id: profileID})
-				require.Error(t, getErr)
-				assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(getErr))
+				strangerCtx := bindLikeInterceptor(s.WithAuthClaims(f.ctx, tc.tenantID, tc.partition, strangerID), t)
+				_, err = f.server.GetById(strangerCtx, &profilev1.GetByIdRequest{Id: profileID})
+				require.Error(t, err)
+				assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
 			})
 		}
+	})
+}
+
+// TestForeignTenantCannotReachProfile: holding roles in another tenant grants
+// nothing on a profile that tenant does not hold. Every read must miss and
+// every write must fail without touching the profile.
+func (s *ProfilePartitionSuite) TestForeignTenantCannotReachProfile() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newPartitionFixture(t, dep)
+		victimID := f.victim.GetId()
+		require.Len(t, f.victim.GetContacts(), 1)
+		require.NotEmpty(t, f.victim.GetHandle())
+
+		foreignTenant, foreignPart := util.IDString(), util.IDString()
+
+		member := "member-" + util.RandomAlphaNumericString(6)
+		memberCtx := bindLikeInterceptor(s.WithAuthClaims(f.ctx, foreignTenant, foreignPart, member), t)
+		s.SeedTenantRole(memberCtx, f.server.Service, foreignTenant, foreignPart, member, authz.RoleMember)
+
+		admin := "admin-" + util.RandomAlphaNumericString(6)
+		adminCtx := bindLikeInterceptor(s.WithAuthClaims(f.ctx, foreignTenant, foreignPart, admin), t)
+		s.SeedTenantRole(adminCtx, f.server.Service, foreignTenant, foreignPart, admin, authz.RoleAdmin)
+
+		reads := []struct {
+			name string
+			ctx  context.Context
+			call func(ctx context.Context) (string, error)
+		}{
+			{name: "GetById by member", ctx: memberCtx, call: func(ctx context.Context) (string, error) {
+				r, err := f.server.GetById(ctx, &profilev1.GetByIdRequest{Id: victimID})
+				return r.GetData().GetId(), err
+			}},
+			{name: "GetByContact by member", ctx: memberCtx, call: func(ctx context.Context) (string, error) {
+				r, err := f.server.GetByContact(ctx, &profilev1.GetByContactRequest{Contact: f.contact})
+				return r.GetData().GetId(), err
+			}},
+			{name: "GetByHandle by member", ctx: memberCtx, call: func(ctx context.Context) (string, error) {
+				r, err := f.server.GetByHandle(ctx, &profilev1.GetByHandleRequest{Handle: f.victim.GetHandle()})
+				return r.GetData().GetId(), err
+			}},
+			{name: "GetContacts by admin", ctx: adminCtx, call: func(ctx context.Context) (string, error) {
+				r, err := f.server.GetContacts(ctx, &profilev1.GetContactsRequest{
+					Ids: []string{f.victim.GetContacts()[0].GetId()},
+				})
+				if len(r.GetData()) > 0 {
+					return r.GetData()[0].GetId(), err
+				}
+				return "", err
+			}},
+			{name: "GetByIDAndPartition by admin", ctx: adminCtx, call: func(ctx context.Context) (string, error) {
+				r, err := f.server.GetByIDAndPartition(ctx, &profilev1.GetByIDAndPartitionRequest{
+					Id: victimID, PartitionId: f.homePart,
+				})
+				return r.GetData().GetId(), err
+			}},
+			{name: "PropertyHistory by admin", ctx: adminCtx, call: func(ctx context.Context) (string, error) {
+				r, err := f.server.PropertyHistory(ctx, &profilev1.PropertyHistoryRequest{Id: victimID, Key: "src"})
+				if len(r.GetEntries()) > 0 {
+					return victimID, err
+				}
+				return "", err
+			}},
+		}
+		for _, rc := range reads {
+			t.Run(rc.name, func(t *testing.T) {
+				got, err := rc.call(rc.ctx)
+				assert.Empty(t, got, "foreign tenant must not see the profile (err=%v)", err)
+			})
+		}
+
+		evil := strings.ToLower(util.RandomAlphaNumericString(10)) + "@attacker.testing.com"
+		_, err := f.server.AddContact(adminCtx, &profilev1.AddContactRequest{Id: victimID, Contact: evil})
+		require.Error(t, err, "foreign admin must not add a contact to the profile")
+		_, err = f.server.GetByContact(f.serviceCtx, &profilev1.GetByContactRequest{Contact: evil})
+		require.Error(t, err, "the injected contact must not resolve to anyone")
+
+		_, err = f.server.AddAddress(adminCtx, &profilev1.AddAddressRequest{
+			Id: victimID, Address: &profilev1.AddressObject{Name: "evil", Country: "KEN", City: "Nairobi"},
+		})
+		require.Error(t, err, "foreign admin must not add an address to the profile")
+
+		props, err := structpb.NewStruct(map[string]any{"name": "PWNED"})
+		require.NoError(t, err)
+		_, err = f.server.Update(adminCtx, &profilev1.UpdateRequest{Id: victimID, Properties: props})
+		require.Error(t, err, "foreign admin must not update the profile")
+
+		after, err := f.server.GetById(f.serviceCtx, &profilev1.GetByIdRequest{Id: victimID})
+		require.NoError(t, err)
+		assert.NotEqual(t, "PWNED", after.GetData().GetProperties().AsMap()["name"])
+		assert.Len(t, after.GetData().GetContacts(), 1)
+		assert.Empty(t, after.GetData().GetAddresses())
 	})
 }

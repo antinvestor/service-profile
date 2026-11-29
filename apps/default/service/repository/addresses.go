@@ -7,6 +7,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/workerpool"
 	"gorm.io/gorm/clause"
 
@@ -53,7 +54,7 @@ func (ar *addressRepository) GetByNameAdminUnitAndCountry(
 	countryID string,
 ) (*models.Address, error) {
 	// Addresses are cross-tenant identity data. Skip tenancy scoping.
-	unscopedCtx := unscoped(ctx)
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
 	address := &models.Address{}
 	err := ar.Pool().DB(unscopedCtx, true).
 		First(address, "name ilike ? AND admin_unit ilike ? AND country_id ilike ?", name, adminUnit, countryID).
@@ -66,7 +67,7 @@ func (ar *addressRepository) GetByProfileID(
 	id string,
 ) ([]*models.ProfileAddress, error) {
 	// Address-profile links are cross-tenant identity data. Skip tenancy scoping.
-	unscopedCtx := unscoped(ctx)
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
 	var addressList []*models.ProfileAddress
 	err := ar.Pool().
 		DB(unscopedCtx, true).
@@ -82,7 +83,7 @@ func (ar *addressRepository) CountryGetByISO3(
 	countryISO3 string,
 ) (*models.Country, error) {
 	// Countries are global seed data. Skip tenancy scoping.
-	unscopedCtx := unscoped(ctx)
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
 	country := &models.Country{}
 	err := ar.Pool().DB(unscopedCtx, true).Where("ISO3 = ?", countryISO3).First(country).Error
 	return country, err
@@ -93,7 +94,7 @@ func (ar *addressRepository) CountryGetByISO2(
 	iso2 string,
 ) (*models.Country, error) {
 	// Countries are global seed data. Skip tenancy scoping.
-	unscopedCtx := unscoped(ctx)
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
 	country := &models.Country{}
 	err := ar.Pool().DB(unscopedCtx, true).Where("iso2 = ?", iso2).First(country).Error
 	return country, err
@@ -111,7 +112,7 @@ func (ar *addressRepository) CountryGetByAny(
 	}
 
 	// Countries are global seed data. Skip tenancy scoping.
-	unscopedCtx := unscoped(ctx)
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
 	country := &models.Country{}
 	upperC := strings.ToUpper(c)
 
@@ -127,7 +128,7 @@ func (ar *addressRepository) CountryGetByName(
 	name string,
 ) (*models.Country, error) {
 	// Countries are global seed data. Skip tenancy scoping.
-	unscopedCtx := unscoped(ctx)
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
 	country := &models.Country{}
 	err := ar.Pool().
 		DB(unscopedCtx, true).
