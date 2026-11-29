@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -16,12 +17,48 @@ func placementLikeContext() engine.ContextDef {
 		Key:     "stawi.placement.intake",
 		Purpose: "Collect placement preferences and qualifications for opportunity matching.",
 		Fields: []engine.FieldDef{
-			{Name: "target_job_title", Type: engine.FieldString, Required: true, Priority: 1, Ask: "What role are you targeting?", Why: "drives matching"},
-			{Name: "capabilities", Type: engine.FieldString, Required: true, Priority: 2, MinLength: 80, Ask: "Please share your CV or work history.", Why: "qualifications", EvidenceHints: []string{"document"}},
-			{Name: "job_types", Type: engine.FieldStringList, Required: true, Priority: 3, Enum: []string{"Full-time", "Part-time", "Contract"}, Ask: "Which job types?"},
+			{
+				Name:     "target_job_title",
+				Type:     engine.FieldString,
+				Required: true,
+				Priority: 1,
+				Ask:      "What role are you targeting?",
+				Why:      "drives matching",
+			},
+			{
+				Name:          "capabilities",
+				Type:          engine.FieldString,
+				Required:      true,
+				Priority:      2,
+				MinLength:     80,
+				Ask:           "Please share your CV or work history.",
+				Why:           "qualifications",
+				EvidenceHints: []string{"document"},
+			},
+			{
+				Name:     "job_types",
+				Type:     engine.FieldStringList,
+				Required: true,
+				Priority: 3,
+				Enum:     []string{"Full-time", "Part-time", "Contract"},
+				Ask:      "Which job types?",
+			},
 			{Name: "salary_min", Type: engine.FieldNumber, Required: true, Priority: 4, Ask: "What salary minimum?"},
-			{Name: "preferred_countries", Type: engine.FieldStringList, Required: true, Priority: 5, Ask: "Which countries to search?"},
-			{Name: "experience_level", Type: engine.FieldString, Required: true, Priority: 6, Enum: []string{"entry", "junior", "mid", "senior", "lead", "executive"}, Ask: "Experience level?"},
+			{
+				Name:     "preferred_countries",
+				Type:     engine.FieldStringList,
+				Required: true,
+				Priority: 5,
+				Ask:      "Which countries to search?",
+			},
+			{
+				Name:     "experience_level",
+				Type:     engine.FieldString,
+				Required: true,
+				Priority: 6,
+				Enum:     []string{"entry", "junior", "mid", "senior", "lead", "executive"},
+				Ask:      "Experience level?",
+			},
 			{Name: "linkedin", Type: engine.FieldString, Required: false, Priority: 99, Ask: "LinkedIn (optional)"},
 		},
 		ReplyPolicy: engine.ReplyPolicy{MaxSentences: 3, AskOneMissingOnly: true},
@@ -56,7 +93,10 @@ func TestAssess_MissingPriorityOrder(t *testing.T) {
 func TestApplyDocuments_FillsCapabilitiesFromCV(t *testing.T) {
 	t.Parallel()
 	def := placementLikeContext()
-	cv := "John Doe\nExperience: 5 years backend\nEducation: BSc CS\nSkills: Go, PostgreSQL\n" + strings.Repeat("worked at companies with responsibilities. ", 5)
+	cv := "John Doe\nExperience: 5 years backend\nEducation: BSc CS\nSkills: Go, PostgreSQL\n" + strings.Repeat(
+		"worked at companies with responsibilities. ",
+		5,
+	)
 	fields := engine.ApplyDocuments(def, engine.Fields{}, []engine.Document{
 		{Name: "cv", Kind: "cv", Text: cv},
 	})
@@ -143,7 +183,10 @@ func TestTurn_LLMMergeAndNoFalseReady(t *testing.T) {
 func TestMergeFields_DoesNotWipeWithEmpty(t *testing.T) {
 	t.Parallel()
 	base := engine.Fields{"target_job_title": "SRE", "salary_min": 50.0}
-	out := engine.MergeFields(base, engine.Fields{"target_job_title": "", "salary_min": nil, "job_types": []string{"Full-time"}})
+	out := engine.MergeFields(
+		base,
+		engine.Fields{"target_job_title": "", "salary_min": nil, "job_types": []string{"Full-time"}},
+	)
 	require.Equal(t, "SRE", out["target_job_title"])
 	require.InDelta(t, 50.0, out["salary_min"], 0.001)
 	require.Equal(t, []string{"Full-time"}, out["job_types"])
@@ -198,4 +241,25 @@ func TestTurn_PageContextNeverFillsFields(t *testing.T) {
 	for _, m := range res.Messages {
 		require.NotContains(t, m.Content, "Looker")
 	}
+}
+
+func TestBuildExtractPrompt_HistoryKeepsTheNewestTurns(t *testing.T) {
+	var msgs []engine.Message
+	for i := range 40 {
+		msgs = append(
+			msgs,
+			engine.Message{Role: "user", Content: fmt.Sprintf("turn-%02d %s", i, strings.Repeat("x", 2000))},
+		)
+	}
+	prompt := engine.BuildExtractPrompt(
+		placementLikeContext(),
+		engine.Fields{},
+		nil,
+		engine.Evidence{Messages: msgs},
+		"latest",
+	)
+	conv := prompt[strings.Index(prompt, "## conversation"):strings.Index(prompt, "## full_user_corpus")]
+	require.Contains(t, conv, "turn-39", "the newest turn is kept")
+	require.NotContains(t, conv, "turn-00", "the oldest turns are dropped over budget")
+	require.Less(t, strings.Index(conv, "turn-38"), strings.Index(conv, "turn-39"), "turns stay in order")
 }

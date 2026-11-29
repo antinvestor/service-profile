@@ -157,24 +157,31 @@ func maxSentences(def ContextDef) int {
 	return 3
 }
 
+// formatHistory renders the newest turns that fit maxTurns and maxRunes, in
+// order. Over budget, the oldest turns are dropped, never the recent ones.
 func formatHistory(msgs []Message, maxTurns int, maxRunes int) string {
-	if len(msgs) == 0 {
-		return ""
-	}
-	start := 0
-	if maxTurns > 0 && len(msgs) > maxTurns {
-		start = len(msgs) - maxTurns
-	}
-	var b strings.Builder
-	for _, m := range msgs[start:] {
+	lines := make([]string, 0, len(msgs))
+	used := 0
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if maxTurns > 0 && len(lines) >= maxTurns {
+			break
+		}
+		m := msgs[i]
 		role := strings.ToLower(strings.TrimSpace(m.Role))
 		if role != "user" && role != "assistant" {
 			continue
 		}
-		if b.Len() > maxRunes {
+		line := role + ": " + truncateRunes(m.Content, 3000) + "\n"
+		n := len([]rune(line))
+		if maxRunes > 0 && used+n > maxRunes && len(lines) > 0 {
 			break
 		}
-		fmt.Fprintf(&b, "%s: %s\n", role, truncateRunes(m.Content, 3000))
+		used += n
+		lines = append(lines, line)
+	}
+	var b strings.Builder
+	for i := len(lines) - 1; i >= 0; i-- {
+		b.WriteString(lines[i])
 	}
 	return b.String()
 }
