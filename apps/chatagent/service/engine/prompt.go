@@ -30,13 +30,20 @@ func newFenceID() string {
 // line inside the fence can start a prompt section ("## …") or a marker,
 // whatever lookalike characters it uses.
 func fenceBody(s string) string {
-	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	s = lineBreaks.Replace(s)
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {
 		lines[i] = "| " + l
 	}
 	return strings.Join(lines, "\n")
 }
+
+// lineBreaks turns every Unicode line break into "\n", so each line a
+// model may render is prefixed: CRLF, CR, vertical tab, form feed, NEL,
+// LINE SEPARATOR and PARAGRAPH SEPARATOR.
+var lineBreaks = strings.NewReplacer( //nolint:gochecknoglobals // immutable replacer
+	"\r\n", "\n", "\r", "\n", "\v", "\n", "\f", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n",
+)
 
 // writePageContext renders the page-context section with nonce fences.
 func writePageContext(b *strings.Builder, docs []Document, id string) {

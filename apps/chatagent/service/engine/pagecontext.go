@@ -259,6 +259,15 @@ var countryAliases = map[string]string{ //nolint:gochecknoglobals // read-only l
 	"usa": "US", "america": "US", "united states of america": "US",
 	"uk": "GB", "britain": "GB", "great britain": "GB", "england": "GB",
 	"uae": "AE", "emirates": "AE", "ivory coast": "CI", "drc": "CD",
+	// Demonyms name the country too ("Kenyan roles", "I'm Nigerian"); not
+	// those that are also language names (French, German, Dutch).
+	"kenyan": "KE", "nigerian": "NG", "ghanaian": "GH", "ugandan": "UG", "south african": "ZA",
+	"rwandan": "RW", "tanzanian": "TZ", "ethiopian": "ET", "egyptian": "EG", "moroccan": "MA",
+	"zambian": "ZM", "zimbabwean": "ZW", "cameroonian": "CM", "senegalese": "SN", "ivorian": "CI",
+	"congolese": "CD", "malawian": "MW", "mozambican": "MZ", "namibian": "NA", "botswanan": "BW",
+	"motswana": "BW", "somali": "SO", "sudanese": "SD", "tunisian": "TN", "algerian": "DZ",
+	"american": "US", "british": "GB", "canadian": "CA", "indian": "IN", "irish": "IE",
+	"emirati": "AE", "filipino": "PH", "australian": "AU", "saudi": "SA", "qatari": "QA",
 }
 
 //nolint:gochecknoglobals // lazily built, then read-only, lookup tables
