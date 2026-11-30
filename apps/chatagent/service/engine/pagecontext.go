@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -99,6 +100,31 @@ func StripReferenceTag(s string) string {
 	return referenceTag.ReplaceAllString(s, "")
 }
 
+// compoundNames are place phrases whose words would otherwise each name a
+// country ("Latin American" is not the US, "British Columbia" not the UK).
+//
+//nolint:gochecknoglobals // read-only lookup table
+var compoundNames = [][]string{
+	{"latin", "american"}, {"south", "american"}, {"central", "american"}, {"north", "american"},
+	{"african", "american"}, {"british", "columbia"}, {"new", "mexico"}, {"new", "england"},
+	{"new", "south", "wales"}, {"west", "indian"}, {"east", "indian"},
+}
+
+// withoutCompoundNames returns words with compound place phrases blanked.
+func withoutCompoundNames(words []string) []string {
+	out := append([]string(nil), words...)
+	for _, phrase := range compoundNames {
+		for i := 0; i+len(phrase) <= len(out); i++ {
+			if slices.Equal(out[i:i+len(phrase)], phrase) {
+				for j := i; j < i+len(phrase); j++ {
+					out[j] = ""
+				}
+			}
+		}
+	}
+	return out
+}
+
 // matchText is a text prepared for canonical comparisons.
 type matchText struct {
 	norm      string // lower-case words, single-spaced, padded
@@ -119,9 +145,10 @@ func newMatchText(s string) matchText {
 		t.numbers[n] = true
 	}
 	names := countryNames()
+	placeWords := withoutCompoundNames(t.words)
 	for n := 1; n <= 4; n++ {
-		for i := 0; i+n <= len(t.words); i++ {
-			gram := strings.Join(t.words[i:i+n], " ")
+		for i := 0; i+n <= len(placeWords); i++ {
+			gram := strings.Join(placeWords[i:i+n], " ")
 			if code, ok := names[gram]; ok {
 				t.countries[code] = true
 			}
@@ -260,14 +287,15 @@ var countryAliases = map[string]string{ //nolint:gochecknoglobals // read-only l
 	"uk": "GB", "britain": "GB", "great britain": "GB", "england": "GB",
 	"uae": "AE", "emirates": "AE", "ivory coast": "CI", "drc": "CD",
 	// Demonyms name the country too ("Kenyan roles", "I'm Nigerian"); not
-	// those that are also language names (French, German, Dutch).
+	// those that are also language names (French, German, Dutch, Somali,
+	// Filipino).
 	"kenyan": "KE", "nigerian": "NG", "ghanaian": "GH", "ugandan": "UG", "south african": "ZA",
 	"rwandan": "RW", "tanzanian": "TZ", "ethiopian": "ET", "egyptian": "EG", "moroccan": "MA",
 	"zambian": "ZM", "zimbabwean": "ZW", "cameroonian": "CM", "senegalese": "SN", "ivorian": "CI",
 	"congolese": "CD", "malawian": "MW", "mozambican": "MZ", "namibian": "NA", "botswanan": "BW",
-	"motswana": "BW", "somali": "SO", "sudanese": "SD", "tunisian": "TN", "algerian": "DZ",
+	"motswana": "BW", "sudanese": "SD", "tunisian": "TN", "algerian": "DZ",
 	"american": "US", "british": "GB", "canadian": "CA", "indian": "IN", "irish": "IE",
-	"emirati": "AE", "filipino": "PH", "australian": "AU", "saudi": "SA", "qatari": "QA",
+	"emirati": "AE", "australian": "AU", "saudi": "SA", "qatari": "QA",
 }
 
 //nolint:gochecknoglobals // lazily built, then read-only, lookup tables

@@ -383,3 +383,22 @@ func TestDropPageOnlyValues_Demonyms(t *testing.T) {
 		engine.Evidence{Context: []engine.Document{{Text: "Lagos, Nigeria"}}}, "I'm Nigerian")
 	require.Contains(t, got, "country", "a demonym the subject stated keeps the country")
 }
+
+func TestDropPageOnlyValues_CompoundNamesAndLanguageDemonyms(t *testing.T) {
+	cases := []struct{ page, value string }{
+		{page: "Latin American markets lead", value: "US"},
+		{page: "Office in British Columbia", value: "GB"},
+		{page: "Somali speaker preferred", value: "SO"},
+		{page: "Filipino speaker preferred", value: "PH"},
+	}
+	for _, tc := range cases {
+		// The page does not name the country, so the value is not page-only.
+		got := engine.DropPageOnlyValues(engine.Fields{"country": tc.value}, engine.Fields{},
+			engine.Evidence{Context: []engine.Document{{Text: tc.page}}}, "hello")
+		require.Contains(t, got, "country", tc.page)
+	}
+	// Each still names its country on its own.
+	got := engine.DropPageOnlyValues(engine.Fields{"country": "US"}, engine.Fields{},
+		engine.Evidence{Context: []engine.Document{{Text: "An American bank"}}}, "hello")
+	require.NotContains(t, got, "country")
+}
