@@ -2,6 +2,7 @@ package business
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/pitabwire/frame/v3/data"
@@ -169,6 +170,34 @@ func protoDocs(docs []*chatagentv1.DocumentEvidence) []engine.Document {
 			Kind: d.GetKind(),
 			Text: text,
 		})
+	}
+	return out
+}
+
+// maxStoredDocs bounds a session's document bag.
+const maxStoredDocs = 8
+
+// mergeDocs adds docs to a session's bag: a document with the same name and
+// kind as a stored one replaces it, so re-sending a document never grows the
+// bag. Over maxStoredDocs, the oldest documents go first, but a CV (kind
+// "cv") is never evicted for another document.
+func mergeDocs(stored, docs []engine.Document) []engine.Document {
+	out := make([]engine.Document, 0, len(stored)+len(docs))
+	for _, d := range append(append([]engine.Document(nil), stored...), docs...) {
+		for i, o := range out {
+			if o.Name == d.Name && o.Kind == d.Kind {
+				out = append(out[:i], out[i+1:]...)
+				break
+			}
+		}
+		out = append(out, d)
+	}
+	for len(out) > maxStoredDocs {
+		i := slices.IndexFunc(out, func(d engine.Document) bool { return !strings.EqualFold(d.Kind, "cv") })
+		if i < 0 {
+			i = 0 // only CVs left: drop the oldest
+		}
+		out = append(out[:i], out[i+1:]...)
 	}
 	return out
 }

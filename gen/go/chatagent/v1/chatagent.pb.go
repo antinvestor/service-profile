@@ -21,7 +21,7 @@
 package chatagentv1
 
 import (
-	commonv1 "buf.build/gen/go/antinvestor/common/protocolbuffers/go/common/v1"
+	v1 "buf.build/gen/go/antinvestor/common/protocolbuffers/go/common/v1"
 	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	_ "buf.build/gen/go/gnostic/gnostic/protocolbuffers/go/gnostic/openapi/v3"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
@@ -610,9 +610,9 @@ type NotificationTarget struct {
 	// Empty → do not call Notification (reply returns on the ChatAgent RPC only).
 	Type string `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"`
 	// Same as notification.v1.Notification.recipient.
-	Recipient *commonv1.ContactLink `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	Recipient *v1.ContactLink `protobuf:"bytes,2,opt,name=recipient,proto3" json:"recipient,omitempty"`
 	// Same as notification.v1.Notification.source (optional bot/system identity).
-	Source *commonv1.ContactLink `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
+	Source *v1.ContactLink `protobuf:"bytes,3,opt,name=source,proto3" json:"source,omitempty"`
 	// Same as notification.v1.Notification.language.
 	Language string `protobuf:"bytes,4,opt,name=language,proto3" json:"language,omitempty"`
 	// Same as notification.v1.Notification.template. Empty → raw body in Notification.data.
@@ -664,14 +664,14 @@ func (x *NotificationTarget) GetType() string {
 	return ""
 }
 
-func (x *NotificationTarget) GetRecipient() *commonv1.ContactLink {
+func (x *NotificationTarget) GetRecipient() *v1.ContactLink {
 	if x != nil {
 		return x.Recipient
 	}
 	return nil
 }
 
-func (x *NotificationTarget) GetSource() *commonv1.ContactLink {
+func (x *NotificationTarget) GetSource() *v1.ContactLink {
 	if x != nil {
 		return x.Source
 	}
@@ -1483,10 +1483,15 @@ type TurnRequest struct {
 	Message string `protobuf:"bytes,2,opt,name=message,proto3" json:"message,omitempty"`
 	// Structured answers this turn (e.g. linkedin URL, form widgets).
 	Structured *structpb.Struct `protobuf:"bytes,3,opt,name=structured,proto3" json:"structured,omitempty"`
-	// Additional documents this turn (e.g. newly uploaded CV text).
-	Documents     []*DocumentEvidence `protobuf:"bytes,4,rep,name=documents,proto3" json:"documents,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Additional documents this turn (e.g. newly uploaded CV text). Kept in the
+	// session and used as evidence on every later turn.
+	Documents []*DocumentEvidence `protobuf:"bytes,4,rep,name=documents,proto3" json:"documents,omitempty"`
+	// Page context for this turn only (e.g. the listing the subject is viewing).
+	// Shown to the model for this turn, never stored in the session, never
+	// folded into fields, and never treated as evidence about the subject.
+	ContextDocuments []*DocumentEvidence `protobuf:"bytes,5,rep,name=context_documents,json=contextDocuments,proto3" json:"context_documents,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *TurnRequest) Reset() {
@@ -1543,6 +1548,13 @@ func (x *TurnRequest) GetStructured() *structpb.Struct {
 func (x *TurnRequest) GetDocuments() []*DocumentEvidence {
 	if x != nil {
 		return x.Documents
+	}
+	return nil
+}
+
+func (x *TurnRequest) GetContextDocuments() []*DocumentEvidence {
+	if x != nil {
+		return x.ContextDocuments
 	}
 	return nil
 }
@@ -2036,7 +2048,7 @@ const file_chatagent_v1_chatagent_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tsessionId\"I\n" +
 	"\x12GetSessionResponse\x123\n" +
-	"\asession\x18\x01 \x01(\v2\x19.chatagent.v1.ChatSessionR\asession\"\xc6\x01\n" +
+	"\asession\x18\x01 \x01(\v2\x19.chatagent.v1.ChatSessionR\asession\"\x93\x02\n" +
 	"\vTurnRequest\x12&\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\tsessionId\x12\x18\n" +
@@ -2044,7 +2056,8 @@ const file_chatagent_v1_chatagent_proto_rawDesc = "" +
 	"\n" +
 	"structured\x18\x03 \x01(\v2\x17.google.protobuf.StructR\n" +
 	"structured\x12<\n" +
-	"\tdocuments\x18\x04 \x03(\v2\x1e.chatagent.v1.DocumentEvidenceR\tdocuments\"\x8f\x01\n" +
+	"\tdocuments\x18\x04 \x03(\v2\x1e.chatagent.v1.DocumentEvidenceR\tdocuments\x12K\n" +
+	"\x11context_documents\x18\x05 \x03(\v2\x1e.chatagent.v1.DocumentEvidenceR\x10contextDocuments\"\x8f\x01\n" +
 	"\fTurnResponse\x123\n" +
 	"\asession\x18\x01 \x01(\v2\x19.chatagent.v1.ChatSessionR\asession\x12\x14\n" +
 	"\x05reply\x18\x02 \x01(\tR\x05reply\x12\x16\n" +
@@ -2175,7 +2188,7 @@ var file_chatagent_v1_chatagent_proto_goTypes = []any{
 	(*IngestMessageRequest)(nil),  // 25: chatagent.v1.IngestMessageRequest
 	(*IngestMessageResponse)(nil), // 26: chatagent.v1.IngestMessageResponse
 	nil,                           // 27: chatagent.v1.ChatSession.FieldStatusEntry
-	(*commonv1.ContactLink)(nil),  // 28: common.v1.ContactLink
+	(*v1.ContactLink)(nil),        // 28: common.v1.ContactLink
 	(*structpb.Struct)(nil),       // 29: google.protobuf.Struct
 }
 var file_chatagent_v1_chatagent_proto_depIdxs = []int32{
@@ -2206,35 +2219,36 @@ var file_chatagent_v1_chatagent_proto_depIdxs = []int32{
 	9,  // 24: chatagent.v1.GetSessionResponse.session:type_name -> chatagent.v1.ChatSession
 	29, // 25: chatagent.v1.TurnRequest.structured:type_name -> google.protobuf.Struct
 	6,  // 26: chatagent.v1.TurnRequest.documents:type_name -> chatagent.v1.DocumentEvidence
-	9,  // 27: chatagent.v1.TurnResponse.session:type_name -> chatagent.v1.ChatSession
-	9,  // 28: chatagent.v1.EndSessionResponse.session:type_name -> chatagent.v1.ChatSession
-	8,  // 29: chatagent.v1.IngestMessageRequest.notification:type_name -> chatagent.v1.NotificationTarget
-	4,  // 30: chatagent.v1.IngestMessageRequest.inline_config:type_name -> chatagent.v1.ContextDefinition
-	29, // 31: chatagent.v1.IngestMessageRequest.seed_fields:type_name -> google.protobuf.Struct
-	29, // 32: chatagent.v1.IngestMessageRequest.runtime:type_name -> google.protobuf.Struct
-	9,  // 33: chatagent.v1.IngestMessageResponse.session:type_name -> chatagent.v1.ChatSession
-	7,  // 34: chatagent.v1.ChatSession.FieldStatusEntry.value:type_name -> chatagent.v1.FieldStatus
-	10, // 35: chatagent.v1.ChatAgentService.UpsertContext:input_type -> chatagent.v1.UpsertContextRequest
-	12, // 36: chatagent.v1.ChatAgentService.GetContext:input_type -> chatagent.v1.GetContextRequest
-	14, // 37: chatagent.v1.ChatAgentService.ListContexts:input_type -> chatagent.v1.ListContextsRequest
-	17, // 38: chatagent.v1.ChatAgentService.CreateSession:input_type -> chatagent.v1.CreateSessionRequest
-	19, // 39: chatagent.v1.ChatAgentService.GetSession:input_type -> chatagent.v1.GetSessionRequest
-	21, // 40: chatagent.v1.ChatAgentService.Turn:input_type -> chatagent.v1.TurnRequest
-	23, // 41: chatagent.v1.ChatAgentService.EndSession:input_type -> chatagent.v1.EndSessionRequest
-	25, // 42: chatagent.v1.ChatAgentService.IngestMessage:input_type -> chatagent.v1.IngestMessageRequest
-	11, // 43: chatagent.v1.ChatAgentService.UpsertContext:output_type -> chatagent.v1.UpsertContextResponse
-	13, // 44: chatagent.v1.ChatAgentService.GetContext:output_type -> chatagent.v1.GetContextResponse
-	15, // 45: chatagent.v1.ChatAgentService.ListContexts:output_type -> chatagent.v1.ListContextsResponse
-	18, // 46: chatagent.v1.ChatAgentService.CreateSession:output_type -> chatagent.v1.CreateSessionResponse
-	20, // 47: chatagent.v1.ChatAgentService.GetSession:output_type -> chatagent.v1.GetSessionResponse
-	22, // 48: chatagent.v1.ChatAgentService.Turn:output_type -> chatagent.v1.TurnResponse
-	24, // 49: chatagent.v1.ChatAgentService.EndSession:output_type -> chatagent.v1.EndSessionResponse
-	26, // 50: chatagent.v1.ChatAgentService.IngestMessage:output_type -> chatagent.v1.IngestMessageResponse
-	43, // [43:51] is the sub-list for method output_type
-	35, // [35:43] is the sub-list for method input_type
-	35, // [35:35] is the sub-list for extension type_name
-	35, // [35:35] is the sub-list for extension extendee
-	0,  // [0:35] is the sub-list for field type_name
+	6,  // 27: chatagent.v1.TurnRequest.context_documents:type_name -> chatagent.v1.DocumentEvidence
+	9,  // 28: chatagent.v1.TurnResponse.session:type_name -> chatagent.v1.ChatSession
+	9,  // 29: chatagent.v1.EndSessionResponse.session:type_name -> chatagent.v1.ChatSession
+	8,  // 30: chatagent.v1.IngestMessageRequest.notification:type_name -> chatagent.v1.NotificationTarget
+	4,  // 31: chatagent.v1.IngestMessageRequest.inline_config:type_name -> chatagent.v1.ContextDefinition
+	29, // 32: chatagent.v1.IngestMessageRequest.seed_fields:type_name -> google.protobuf.Struct
+	29, // 33: chatagent.v1.IngestMessageRequest.runtime:type_name -> google.protobuf.Struct
+	9,  // 34: chatagent.v1.IngestMessageResponse.session:type_name -> chatagent.v1.ChatSession
+	7,  // 35: chatagent.v1.ChatSession.FieldStatusEntry.value:type_name -> chatagent.v1.FieldStatus
+	10, // 36: chatagent.v1.ChatAgentService.UpsertContext:input_type -> chatagent.v1.UpsertContextRequest
+	12, // 37: chatagent.v1.ChatAgentService.GetContext:input_type -> chatagent.v1.GetContextRequest
+	14, // 38: chatagent.v1.ChatAgentService.ListContexts:input_type -> chatagent.v1.ListContextsRequest
+	17, // 39: chatagent.v1.ChatAgentService.CreateSession:input_type -> chatagent.v1.CreateSessionRequest
+	19, // 40: chatagent.v1.ChatAgentService.GetSession:input_type -> chatagent.v1.GetSessionRequest
+	21, // 41: chatagent.v1.ChatAgentService.Turn:input_type -> chatagent.v1.TurnRequest
+	23, // 42: chatagent.v1.ChatAgentService.EndSession:input_type -> chatagent.v1.EndSessionRequest
+	25, // 43: chatagent.v1.ChatAgentService.IngestMessage:input_type -> chatagent.v1.IngestMessageRequest
+	11, // 44: chatagent.v1.ChatAgentService.UpsertContext:output_type -> chatagent.v1.UpsertContextResponse
+	13, // 45: chatagent.v1.ChatAgentService.GetContext:output_type -> chatagent.v1.GetContextResponse
+	15, // 46: chatagent.v1.ChatAgentService.ListContexts:output_type -> chatagent.v1.ListContextsResponse
+	18, // 47: chatagent.v1.ChatAgentService.CreateSession:output_type -> chatagent.v1.CreateSessionResponse
+	20, // 48: chatagent.v1.ChatAgentService.GetSession:output_type -> chatagent.v1.GetSessionResponse
+	22, // 49: chatagent.v1.ChatAgentService.Turn:output_type -> chatagent.v1.TurnResponse
+	24, // 50: chatagent.v1.ChatAgentService.EndSession:output_type -> chatagent.v1.EndSessionResponse
+	26, // 51: chatagent.v1.ChatAgentService.IngestMessage:output_type -> chatagent.v1.IngestMessageResponse
+	44, // [44:52] is the sub-list for method output_type
+	36, // [36:44] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_chatagent_v1_chatagent_proto_init() }

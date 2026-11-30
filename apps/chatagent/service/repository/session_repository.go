@@ -7,6 +7,7 @@ import (
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
 	"github.com/pitabwire/frame/v3/workerpool"
+	"gorm.io/gorm"
 
 	"github.com/antinvestor/service-profile/apps/chatagent/service/models"
 )
@@ -18,6 +19,9 @@ type SessionRepository interface {
 	GetActiveBySubjectContext(ctx context.Context, subjectID, contextKey string) (*models.Session, error)
 	// GetActiveByChannel finds the latest active/ready session for a subject+context on a channel contact.
 	GetActiveByChannel(ctx context.Context, subjectID, contextKey, channelName, contactID string) (*models.Session, error)
+	// SetStatusUnlessEnded sets the status of a session that is not ended;
+	// an ended session stays ended. It reports whether the row changed.
+	SetStatusUnlessEnded(ctx context.Context, id, status string, ready bool) (bool, error)
 }
 
 type sessionRepository struct {
@@ -38,6 +42,18 @@ func (r *sessionRepository) GetByID(ctx context.Context, id string) (*models.Ses
 		return nil, err
 	}
 	return &row, nil
+}
+
+func (r *sessionRepository) SetStatusUnlessEnded(ctx context.Context, id, status string, ready bool) (bool, error) {
+	// Table, not Model(&Session{}): Frame's BaseModel hooks give an empty
+	// model a fresh id, which GORM would add to the WHERE clause.
+	res := r.Pool().DB(ctx, false).Table(models.Session{}.TableName()).
+		Where("id = ? AND status <> ? AND deleted_at IS NULL", id, models.SessionStatusEnded).
+		Updates(map[string]any{"status": status, "ready": ready, "modified_at": gorm.Expr("now()")})
+	if res.Error != nil {
+		return false, fmt.Errorf("set session status: %w", res.Error)
+	}
+	return res.RowsAffected > 0, nil
 }
 
 func (r *sessionRepository) GetActiveBySubjectContext(

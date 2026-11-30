@@ -289,9 +289,9 @@ func (b *chatAgentBusiness) Turn(
 		return nil, connect.NewError(connect.CodeFailedPrecondition, "session ended")
 	}
 
-	newDocs := protoDocs(req.GetDocuments())
-	// Merge new docs into stored document bag.
-	allDocs := append(docsFromJSONMap(sess.Documents), newDocs...)
+	// Merge new docs into the stored document bag; context documents are
+	// for this turn only and are never stored.
+	allDocs := mergeDocs(docsFromJSONMap(sess.Documents), protoDocs(req.GetDocuments()))
 	sess.Documents = docsToJSONMap(allDocs)
 
 	evidence := engine.Evidence{
@@ -299,6 +299,7 @@ func (b *chatAgentBusiness) Turn(
 		Documents:  allDocs,
 		Messages:   msgs,
 		Structured: structToFields(req.GetStructured()),
+		Context:    protoDocs(req.GetContextDocuments()),
 	}
 
 	res, err := b.agent.Turn(ctx, def, engine.TurnInput{
@@ -330,16 +331,24 @@ func (b *chatAgentBusiness) Turn(
 	}
 
 	sess.Fields = fieldsToJSONMap(res.Fields)
-	sess.Ready = res.Ready
 	sess.MessageCount = len(msgs)
-	if res.Ready {
-		sess.Status = models.SessionStatusReady
-	} else if sess.Status != models.SessionStatusEnded {
-		sess.Status = models.SessionStatusActive
-	}
-	if _, uErr := b.sessions.Update(ctx, sess,
-		"fields", "ready", "status", "message_count", "documents"); uErr != nil {
+	if _, uErr := b.sessions.Update(ctx, sess, "fields", "message_count", "documents"); uErr != nil {
 		return nil, fmt.Errorf("update session: %w", uErr)
+	}
+	// Status is written only while the session is not ended, so a turn that
+	// raced an EndSession never reopens it.
+	status := models.SessionStatusActive
+	if res.Ready {
+		status = models.SessionStatusReady
+	}
+	changed, sErr := b.sessions.SetStatusUnlessEnded(ctx, sess.ID, status, res.Ready)
+	if sErr != nil {
+		return nil, sErr
+	}
+	if changed {
+		sess.Status, sess.Ready = status, res.Ready
+	} else {
+		sess.Status = models.SessionStatusEnded
 	}
 
 	api, err := b.toAPISession(ctx, sess, def, res.Fields, res.FieldStatus, res.Missing, msgs)
