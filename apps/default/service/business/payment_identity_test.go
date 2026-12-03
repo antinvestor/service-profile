@@ -234,7 +234,7 @@ func (pts *ProfileTestSuite) Test_PaymentName_MismatchFlagsForReviewAndClearing(
 		require.Equal(t, models.PaymentIdentityStatusReview, review.Status)
 		require.Equal(t, business.ReviewReasonProfileNameMismatch, review.Reasons)
 
-		listed, err := f.pb.ListPaymentIdentityReviews(f.svcCtx, "review", 0, 0)
+		listed, err := f.pb.ListPaymentIdentityReviews(f.svcCtx, "", "review", 0, 0)
 		require.NoError(t, err)
 		summary := findSummary(t, listed, p.GetId())
 		require.Equal(t, "review", summary.Status)
@@ -251,7 +251,7 @@ func (pts *ProfileTestSuite) Test_PaymentName_MismatchFlagsForReviewAndClearing(
 		f.observe(t, p.GetId(), "Grace Achieng", "")
 		require.Equal(t, models.PaymentIdentityStatusCleared, f.review(t, p.GetId()).Status)
 
-		listed, err = f.pb.ListPaymentIdentityReviews(f.svcCtx, "review", 0, 0)
+		listed, err = f.pb.ListPaymentIdentityReviews(f.svcCtx, "", "review", 0, 0)
 		require.NoError(t, err)
 		require.Nil(t, findProfile(listed, p.GetId()), "cleared reviews leave the review list")
 
@@ -381,7 +381,7 @@ func (pts *ProfileTestSuite) Test_ListPaymentIdentityReviews_RejectsUnknownFilte
 	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
 		ctx, svc := pts.CreateService(t, dep)
 		f := pts.identityFixture(ctx, svc)
-		_, err := f.pb.ListPaymentIdentityReviews(f.svcCtx, "everything", 10, 0)
+		_, err := f.pb.ListPaymentIdentityReviews(f.svcCtx, "", "everything", 10, 0)
 		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 	})
 }
@@ -432,4 +432,124 @@ func findSummary(t *testing.T, list []*profilev1.ProfileObject, id string) busin
 	var s business.PaymentIdentitySummary
 	require.NoError(t, json.Unmarshal([]byte(raw), &s))
 	return s
+}
+
+func (pts *ProfileTestSuite) Test_CreateProfile_RejectsReservedPaymentNameKeys() {
+	t := pts.T()
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		f := pts.identityFixture(ctx, svc)
+		for _, key := range []string{
+			business.PropertyPaymentNameObservation, business.PropertyPaymentIdentity,
+			business.PropertyPaymentIdentityReview,
+		} {
+			t.Run(key, func(t *testing.T) {
+				props, err := structpb.NewStruct(map[string]any{key: `{"status":"ok"}`})
+				require.NoError(t, err)
+				for _, c := range []context.Context{f.userCtx, f.svcCtx} {
+					_, err = f.pb.CreateProfile(c, &profilev1.CreateRequest{
+						Type:       profilev1.ProfileType_PERSON,
+						Contact:    fmt.Sprintf("reserved.%s@testing.com", util.RandomAlphaNumericString(10)),
+						Properties: props,
+					})
+					require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+				}
+			})
+		}
+	})
+}
+
+func (pts *ProfileTestSuite) Test_PaymentName_InvalidPropertyInSamePatchRecordsNothing() {
+	t := pts.T()
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		f := pts.identityFixture(ctx, svc)
+		p := f.createProfile(t, "John Kamau")
+
+		props := observation(t, "Grace Achieng", "")
+		props["preferred_currency"] = "NOTACODE"
+		_, err := f.pb.UpdateProfileProperties(f.svcCtx, p.GetId(), props, false)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+		signals, err := f.repo.Signals(f.svcCtx, p.GetId())
+		require.NoError(t, err)
+		require.Empty(t, signals)
+	})
+}
+
+func (pts *ProfileTestSuite) Test_PaymentName_MergeMovesNamesToSurvivor() {
+	t := pts.T()
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		f := pts.identityFixture(ctx, svc)
+		survivor := f.createProfile(t, "John Kamau")
+		merged := f.createProfile(t, "John Kamau")
+
+		f.observe(t, survivor.GetId(), "John Kamau", "")
+		f.observe(t, merged.GetId(), "JOHN KAMAU", "")
+		f.observe(t, merged.GetId(), "Grace Achieng", "")
+
+		_, err := f.pb.MergeProfile(f.userCtx, &profilev1.MergeRequest{Id: survivor.GetId(), Mergeid: merged.GetId()})
+		require.NoError(t, err)
+
+		signals, err := f.repo.Signals(f.svcCtx, survivor.GetId())
+		require.NoError(t, err)
+		require.Len(t, signals, 2)
+		counts := map[string]int{}
+		for _, s := range signals {
+			counts[s.NameKey] = s.Count
+		}
+		require.Equal(t, 2, counts[business.NameKey("John Kamau")], "shared name counted from both")
+		require.Equal(t, business.ReviewReasonProfileNameMismatch, f.review(t, survivor.GetId()).Reasons)
+
+		gone, err := f.repo.Signals(f.svcCtx, merged.GetId())
+		require.NoError(t, err)
+		require.Empty(t, gone, "merged profile keeps no names")
+		require.Nil(t, f.review(t, merged.GetId()))
+	})
+}
+
+func (pts *ProfileTestSuite) Test_PaymentName_ConcurrentObservationsOneReview() {
+	t := pts.T()
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		f := pts.identityFixture(ctx, svc)
+		p := f.createProfile(t, "John Kamau")
+
+		const n = 6
+		errs := make(chan error, n)
+		for i := range n {
+			props := observation(t, fmt.Sprintf("Payer Number%c", 'a'+i), "")
+			go func() {
+				_, err := f.pb.UpdateProfileProperties(f.svcCtx, p.GetId(), props, false)
+				errs <- err
+			}()
+		}
+		for range n {
+			require.NoError(t, <-errs)
+		}
+		review := f.review(t, p.GetId())
+		require.NotNil(t, review)
+		require.Equal(t, models.PaymentIdentityStatusReview, review.Status)
+	})
+}
+
+func (pts *ProfileTestSuite) Test_ListPaymentIdentityReviews_TenantFilter() {
+	t := pts.T()
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		f := pts.identityFixture(ctx, svc)
+		p := f.createProfile(t, "John Kamau")
+		f.observe(t, p.GetId(), "Grace Achieng", "")
+
+		stored, err := f.repo.Review(f.svcCtx, p.GetId())
+		require.NoError(t, err)
+
+		mine, err := f.pb.ListPaymentIdentityReviews(f.svcCtx, stored.TenantID, "review", 10, 0)
+		require.NoError(t, err)
+		require.NotNil(t, findProfile(mine, p.GetId()))
+
+		other, err := f.pb.ListPaymentIdentityReviews(f.svcCtx, util.IDString(), "review", 10, 0)
+		require.NoError(t, err)
+		require.Nil(t, findProfile(other, p.GetId()))
+	})
 }

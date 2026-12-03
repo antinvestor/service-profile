@@ -245,8 +245,9 @@ func (ps *ProfileServer) searchPaymentIdentityReviews(
 		return connect.NewError(connect.CodePermissionDenied,
 			"payment name reviews are available to internal services only")
 	}
+	tenantID := request.GetExtras().GetFields()["tenant_id"].GetStringValue()
 	profiles, err := ps.profileBusiness.ListPaymentIdentityReviews(
-		ctx, filter, int(request.GetCount()), int(request.GetPage()))
+		ctx, tenantID, filter, int(request.GetCount()), int(request.GetPage()))
 	if err != nil {
 		return errorutil.CleanErr(err)
 	}

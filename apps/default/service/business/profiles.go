@@ -107,10 +107,12 @@ type ProfileBusiness interface {
 	// ListPaymentIdentityReviews lists profiles by payment-name review
 	// status ("review", "cleared", "all"), each carrying the computed
 	// payment_identity property. Callers must be internal services.
+	// tenantID ("" for all) narrows the list; offset is a row offset, as
+	// SearchRequest.page is for profile search.
 	ListPaymentIdentityReviews(
 		ctx context.Context,
-		filter string,
-		count, page int,
+		tenantID, filter string,
+		count, offset int,
 	) ([]*profilev1.ProfileObject, error)
 }
 
@@ -349,6 +351,15 @@ func (pb *profileBusiness) MergeProfile(ctx context.Context,
 		return nil, data.ErrorConvertToAPI(err)
 	}
 
+	// Payer names follow the person to the surviving profile. Best effort:
+	// the merge itself has committed.
+	if pb.paymentIdentity != nil {
+		if moveErr := pb.paymentIdentity.MoveOnMerge(ctx, target, merging.GetID()); moveErr != nil {
+			util.Log(ctx).WithError(moveErr).WithField("profile_id", target.GetID()).
+				Warn("could not move payment names to the surviving profile")
+		}
+	}
+
 	return pb.ToAPI(ctx, target)
 }
 
@@ -387,18 +398,21 @@ func (pb *profileBusiness) UpdateProfileProperties(
 		return nil, err
 	}
 
-	requested := len(properties)
-	properties, err = pb.applyReservedProperties(ctx, profile, properties, scoped)
+	properties, cmds, err := pb.splitReservedProperties(ctx, properties, scoped)
 	if err != nil {
 		return nil, err
 	}
-	if requested > 0 && len(properties) == 0 {
-		// Only reserved commands: nothing to write to the ledger.
-		return pb.ToAPI(ctx, profile)
-	}
-
 	if err = pb.validateProperties(ctx, properties); err != nil {
 		return nil, err
+	}
+	if !cmds.empty() {
+		if err = pb.applyReservedCommands(ctx, profile, cmds); err != nil {
+			return nil, err
+		}
+		if len(properties) == 0 {
+			// Only reserved commands: nothing to write to the ledger.
+			return pb.ToAPI(ctx, profile)
+		}
 	}
 
 	// Append property entries to the ledger

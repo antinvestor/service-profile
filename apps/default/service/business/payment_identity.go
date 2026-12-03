@@ -67,6 +67,9 @@ const (
 
 const (
 	maxPayerNameRunes = 255
+	// maxPayerNameBytes is the varchar(255) column limit; case/diacritic
+	// folding can lengthen a name's key past its rune count.
+	maxPayerNameBytes = 255
 	maxPayerFieldLen  = 50
 	// sharedNameMinTokens: a single given name ("JOHN") is far too common
 	// to say anything about who registered several profiles.
@@ -136,8 +139,16 @@ type PaymentIdentityBusiness interface {
 	// Summary returns the profile's summary, or nil when it has none.
 	Summary(ctx context.Context, profile *models.Profile) (*PaymentIdentitySummary, error)
 	// ListReviews lists reviews by status filter ("review", "cleared",
-	// "all"), most recently evaluated first.
-	ListReviews(ctx context.Context, filter string, limit, offset int) ([]*models.PaymentIdentityReview, error)
+	// "all"), most recently evaluated first; tenantID ("" for every
+	// tenant) narrows the list.
+	ListReviews(
+		ctx context.Context,
+		tenantID, filter string,
+		limit, offset int,
+	) ([]*models.PaymentIdentityReview, error)
+	// MoveOnMerge moves a merged profile's payer names to the surviving
+	// profile, drops the merged profile's review and re-evaluates.
+	MoveOnMerge(ctx context.Context, target *models.Profile, mergedProfileID string) error
 }
 
 type paymentIdentityBusiness struct {
@@ -231,13 +242,19 @@ func ParsePaymentNameObservation(raw any, now time.Time) (PaymentNameObservation
 		return obs, time.Time{}, connect.Errorf(connect.CodeInvalidArgument,
 			"%s must be a JSON object", PropertyPaymentNameObservation)
 	}
+	return validateObservation(obs, now)
+}
+
+// validateObservation normalises and checks an observation.
+func validateObservation(obs PaymentNameObservation, now time.Time) (PaymentNameObservation, time.Time, error) {
 	obs.Name = strings.Join(strings.Fields(obs.Name), " ")
 	obs.Provider = strings.ToLower(strings.TrimSpace(obs.Provider))
 	obs.ContactID = strings.TrimSpace(obs.ContactID)
 	switch {
 	case len(NameTokens(obs.Name)) == 0:
 		return obs, time.Time{}, connect.NewError(connect.CodeInvalidArgument, "payer name is empty")
-	case utf8.RuneCountInString(obs.Name) > maxPayerNameRunes:
+	case utf8.RuneCountInString(obs.Name) > maxPayerNameRunes ||
+		len(NameKey(obs.Name)) > maxPayerNameBytes || len(obs.Name) > maxPayerNameBytes:
 		return obs, time.Time{}, connect.NewError(connect.CodeInvalidArgument, "payer name is too long")
 	case len(obs.Provider) > maxPayerFieldLen || len(obs.ContactID) > maxPayerFieldLen:
 		return obs, time.Time{}, connect.NewError(connect.CodeInvalidArgument, "provider or contact_id is too long")
@@ -261,11 +278,7 @@ func (pi *paymentIdentityBusiness) Observe(
 	profile *models.Profile,
 	obs PaymentNameObservation,
 ) error {
-	obs, observedAt, err := ParsePaymentNameObservation(
-		map[string]any{
-			"name": obs.Name, "provider": obs.Provider,
-			"contact_id": obs.ContactID, "observed_at": obs.ObservedAt,
-		}, pi.now())
+	obs, observedAt, err := validateObservation(obs, pi.now())
 	if err != nil {
 		return err
 	}
@@ -476,6 +489,37 @@ func (pi *paymentIdentityBusiness) Reevaluate(ctx context.Context, profile *mode
 	return nil
 }
 
+func (pi *paymentIdentityBusiness) MoveOnMerge(
+	ctx context.Context,
+	target *models.Profile,
+	mergedProfileID string,
+) error {
+	signals, err := pi.repo.Signals(ctx, mergedProfileID)
+	if err != nil {
+		return data.ErrorConvertToAPI(err)
+	}
+	for _, s := range signals {
+		moved := &models.PaymentNameSignal{
+			ProfileID: target.GetID(), NameKey: s.NameKey, Name: s.Name,
+			Provider: s.Provider, ContactID: s.ContactID,
+			FirstSeenAt: s.FirstSeenAt, LastSeenAt: s.LastSeenAt, Count: s.Count,
+		}
+		moved.TenantID = target.TenantID
+		moved.PartitionID = target.PartitionID
+		moved.GenID(ctx)
+		if err = pi.repo.UpsertSignal(ctx, moved); err != nil {
+			return data.ErrorConvertToAPI(err)
+		}
+	}
+	if err = pi.repo.DeleteProfileData(ctx, mergedProfileID); err != nil {
+		return data.ErrorConvertToAPI(err)
+	}
+	if err = pi.repo.PruneSignals(ctx, target.GetID(), max(pi.cfg.PaymentNamesRetained, 1)); err != nil {
+		return data.ErrorConvertToAPI(err)
+	}
+	return pi.Reevaluate(ctx, target)
+}
+
 func isSubset(sub, set []string) bool {
 	for _, s := range sub {
 		if !slices.Contains(set, s) {
@@ -572,7 +616,7 @@ func (pi *paymentIdentityBusiness) Summary(
 
 func (pi *paymentIdentityBusiness) ListReviews(
 	ctx context.Context,
-	filter string,
+	tenantID, filter string,
 	limit, offset int,
 ) ([]*models.PaymentIdentityReview, error) {
 	var statuses []string
@@ -587,7 +631,7 @@ func (pi *paymentIdentityBusiness) ListReviews(
 		return nil, connect.Errorf(connect.CodeInvalidArgument,
 			"%s must be review, cleared or all", SearchExtraPaymentIdentityReview)
 	}
-	reviews, err := pi.repo.ListReviews(ctx, statuses, limit, offset)
+	reviews, err := pi.repo.ListReviews(ctx, tenantID, statuses, limit, offset)
 	if err != nil {
 		return nil, data.ErrorConvertToAPI(err)
 	}
@@ -601,8 +645,8 @@ const (
 
 func (pb *profileBusiness) ListPaymentIdentityReviews(
 	ctx context.Context,
-	filter string,
-	count, page int,
+	tenantID, filter string,
+	count, offset int,
 ) ([]*profilev1.ProfileObject, error) {
 	if pb.paymentIdentity == nil {
 		return nil, connect.NewError(connect.CodeUnimplemented, "payment name review is not enabled")
@@ -611,13 +655,14 @@ func (pb *profileBusiness) ListPaymentIdentityReviews(
 		count = defaultReviewPageSize
 	}
 	count = min(count, maxReviewPageSize)
-	page = max(page, 0)
+	offset = max(offset, 0)
 
-	reviews, err := pb.paymentIdentity.ListReviews(ctx, filter, count, page*count)
+	reviews, err := pb.paymentIdentity.ListReviews(ctx, tenantID, filter, count, offset)
 	if err != nil {
 		return nil, err
 	}
-	// Reviews span the tenants of the profiles they describe.
+	// Internal callers read across tenants, as with every internal
+	// profile read; tenantID narrows the list when given.
 	readCtx := security.SkipTenancyChecksOnClaims(ctx)
 	out := make([]*profilev1.ProfileObject, 0, len(reviews))
 	for _, review := range reviews {

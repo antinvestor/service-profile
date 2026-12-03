@@ -175,7 +175,8 @@ type ProfileAccountRepository interface {
 type PaymentIdentityRepository interface {
 	// Signals returns a profile's retained payment names, newest first.
 	Signals(ctx context.Context, profileID string) ([]*models.PaymentNameSignal, error)
-	// UpsertSignal records a name for a profile, counting repeats.
+	// UpsertSignal records a name for a profile, adding signal.Count to an
+	// existing row's count.
 	UpsertSignal(ctx context.Context, signal *models.PaymentNameSignal) error
 	// PruneSignals hard-deletes all but the keep most recent names.
 	PruneSignals(ctx context.Context, profileID string, keep int) error
@@ -188,5 +189,13 @@ type PaymentIdentityRepository interface {
 	SaveReview(ctx context.Context, review *models.PaymentIdentityReview) error
 	// ListReviews lists reviews with one of statuses (all when empty),
 	// most recently evaluated first.
-	ListReviews(ctx context.Context, statuses []string, limit, offset int) ([]*models.PaymentIdentityReview, error)
+	// tenantID, when set, restricts the list to that tenant.
+	ListReviews(
+		ctx context.Context,
+		tenantID string,
+		statuses []string,
+		limit, offset int,
+	) ([]*models.PaymentIdentityReview, error)
+	// DeleteProfileData hard-deletes a profile's names and review.
+	DeleteProfileData(ctx context.Context, profileID string) error
 }

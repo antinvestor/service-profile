@@ -63,12 +63,13 @@ func (r *paymentIdentityRepository) UpsertSignal(ctx context.Context, signal *mo
 		// deleted_at is not part of the key: a pruned (hard-deleted) name
 		// simply comes back as a new row.
 		DoUpdates: clause.Assignments(map[string]any{
-			"name":         gorm.Expr("EXCLUDED.name"),
-			"provider":     gorm.Expr("EXCLUDED.provider"),
-			"contact_id":   gorm.Expr("COALESCE(NULLIF(EXCLUDED.contact_id, ''), payment_name_signals.contact_id)"),
-			"last_seen_at": gorm.Expr("GREATEST(EXCLUDED.last_seen_at, payment_name_signals.last_seen_at)"),
-			"count":        gorm.Expr("payment_name_signals.count + 1"),
-			"modified_at":  gorm.Expr("EXCLUDED.modified_at"),
+			"name":          gorm.Expr("EXCLUDED.name"),
+			"provider":      gorm.Expr("EXCLUDED.provider"),
+			"contact_id":    gorm.Expr("COALESCE(NULLIF(EXCLUDED.contact_id, ''), payment_name_signals.contact_id)"),
+			"last_seen_at":  gorm.Expr("GREATEST(EXCLUDED.last_seen_at, payment_name_signals.last_seen_at)"),
+			"count":         gorm.Expr("payment_name_signals.count + EXCLUDED.count"),
+			"first_seen_at": gorm.Expr("LEAST(EXCLUDED.first_seen_at, payment_name_signals.first_seen_at)"),
+			"modified_at":   gorm.Expr("EXCLUDED.modified_at"),
 		}),
 	}).Create(signal).Error
 }
@@ -87,9 +88,10 @@ func (r *paymentIdentityRepository) ProfilesWithContact(
 	tenantID, contactID string,
 ) ([]string, error) {
 	var ids []string
-	err := r.db(ctx, true).Model(&models.PaymentNameSignal{}).
-		Where("tenant_id = ? AND contact_id = ?", tenantID, contactID).
-		Distinct().Order("profile_id").Pluck("profile_id", &ids).Error
+	err := r.db(ctx, true).Raw(`SELECT DISTINCT s.profile_id FROM payment_name_signals s
+		JOIN profiles p ON p.id = s.profile_id AND p.deleted_at IS NULL
+		WHERE s.tenant_id = ? AND s.contact_id = ? AND s.deleted_at IS NULL
+		ORDER BY s.profile_id`, tenantID, contactID).Scan(&ids).Error
 	return ids, err
 }
 
@@ -98,9 +100,10 @@ func (r *paymentIdentityRepository) ProfilesWithName(
 	tenantID, nameKey string,
 ) ([]string, error) {
 	var ids []string
-	err := r.db(ctx, true).Model(&models.PaymentNameSignal{}).
-		Where("tenant_id = ? AND name_key = ?", tenantID, nameKey).
-		Distinct().Order("profile_id").Pluck("profile_id", &ids).Error
+	err := r.db(ctx, true).Raw(`SELECT DISTINCT s.profile_id FROM payment_name_signals s
+		JOIN profiles p ON p.id = s.profile_id AND p.deleted_at IS NULL
+		WHERE s.tenant_id = ? AND s.name_key = ? AND s.deleted_at IS NULL
+		ORDER BY s.profile_id`, tenantID, nameKey).Scan(&ids).Error
 	return ids, err
 }
 
@@ -122,13 +125,22 @@ func (r *paymentIdentityRepository) Review(
 func (r *paymentIdentityRepository) SaveReview(ctx context.Context, review *models.PaymentIdentityReview) error {
 	if review.GetID() == "" {
 		review.GenID(ctx)
-		return r.db(ctx, false).Create(review).Error
+		// Two observations for one profile can race to create its first
+		// review: the later one updates the row the first created.
+		return r.db(ctx, false).Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "profile_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"status", "reasons", "shared_contact_profiles", "shared_name_profiles",
+				"evaluated_at", "modified_at",
+			}),
+		}).Create(review).Error
 	}
 	return r.db(ctx, false).Save(review).Error
 }
 
 func (r *paymentIdentityRepository) ListReviews(
 	ctx context.Context,
+	tenantID string,
 	statuses []string,
 	limit, offset int,
 ) ([]*models.PaymentIdentityReview, error) {
@@ -137,6 +149,20 @@ func (r *paymentIdentityRepository) ListReviews(
 	if len(statuses) > 0 {
 		q = q.Where("status IN ?", statuses)
 	}
+	if tenantID != "" {
+		q = q.Where("tenant_id = ?", tenantID)
+	}
 	err := q.Find(&reviews).Error
 	return reviews, err
+}
+
+func (r *paymentIdentityRepository) DeleteProfileData(ctx context.Context, profileID string) error {
+	return r.db(ctx, false).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().Where("profile_id = ?", profileID).
+			Delete(&models.PaymentNameSignal{}).Error; err != nil {
+			return err
+		}
+		return tx.Unscoped().Where("profile_id = ?", profileID).
+			Delete(&models.PaymentIdentityReview{}).Error
+	})
 }
