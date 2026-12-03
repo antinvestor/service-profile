@@ -169,3 +169,24 @@ type ProfileAccountRepository interface {
 		limit int,
 	) ([]*models.Profile, error)
 }
+
+// PaymentIdentityRepository stores payment name signals and the review
+// outcome per profile. Internal service callers only.
+type PaymentIdentityRepository interface {
+	// Signals returns a profile's retained payment names, newest first.
+	Signals(ctx context.Context, profileID string) ([]*models.PaymentNameSignal, error)
+	// UpsertSignal records a name for a profile, counting repeats.
+	UpsertSignal(ctx context.Context, signal *models.PaymentNameSignal) error
+	// PruneSignals hard-deletes all but the keep most recent names.
+	PruneSignals(ctx context.Context, profileID string, keep int) error
+	// ProfilesWithContact lists profiles (in tenantID) paid for from contactID.
+	ProfilesWithContact(ctx context.Context, tenantID, contactID string) ([]string, error)
+	// ProfilesWithName lists profiles (in tenantID) paid for under nameKey.
+	ProfilesWithName(ctx context.Context, tenantID, nameKey string) ([]string, error)
+	// Review returns the profile's review, or nil when there is none.
+	Review(ctx context.Context, profileID string) (*models.PaymentIdentityReview, error)
+	SaveReview(ctx context.Context, review *models.PaymentIdentityReview) error
+	// ListReviews lists reviews with one of statuses (all when empty),
+	// most recently evaluated first.
+	ListReviews(ctx context.Context, statuses []string, limit, offset int) ([]*models.PaymentIdentityReview, error)
+}

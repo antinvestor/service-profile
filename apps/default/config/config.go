@@ -62,4 +62,15 @@ type ProfileConfig struct {
 
 	// AccountBackfillBatchSize is how many profiles one backfill pass derives.
 	AccountBackfillBatchSize int `envDefault:"200" env:"ACCOUNT_BACKFILL_BATCH_SIZE"`
+
+	// Payment name consistency (payer names reported by payment providers).
+	// PaymentNamesRetained is how many distinct payer names are kept per
+	// profile (data minimisation); PaymentNamesForReview is how many
+	// apparently different people paying for one profile flag it;
+	// SharedPayerContactProfiles / SharedPayerNameProfiles are how many
+	// profiles paid for from one contact, or under one full name, flag them.
+	PaymentNamesRetained       int `envDefault:"5" env:"PAYMENT_NAMES_RETAINED"`
+	PaymentNamesForReview      int `envDefault:"3" env:"PAYMENT_NAMES_FOR_REVIEW"`
+	SharedPayerContactProfiles int `envDefault:"3" env:"SHARED_PAYER_CONTACT_PROFILES"`
+	SharedPayerNameProfiles    int `envDefault:"5" env:"SHARED_PAYER_NAME_PROFILES"`
 }

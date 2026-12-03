@@ -103,6 +103,15 @@ type ProfileBusiness interface {
 		code, ipAddress string,
 	) (int, bool, error)
 	ToAPI(ctx context.Context, profile *models.Profile) (*profilev1.ProfileObject, error)
+
+	// ListPaymentIdentityReviews lists profiles by payment-name review
+	// status ("review", "cleared", "all"), each carrying the computed
+	// payment_identity property. Callers must be internal services.
+	ListPaymentIdentityReviews(
+		ctx context.Context,
+		filter string,
+		count, page int,
+	) ([]*profilev1.ProfileObject, error)
 }
 
 func NewProfileBusiness(_ context.Context, cfg *config.ProfileConfig, dek *config.DEK,
@@ -110,8 +119,9 @@ func NewProfileBusiness(_ context.Context, cfg *config.ProfileConfig, dek *confi
 	contactBusiness ContactBusiness, addressBusiness AddressBusiness,
 	profileRepo repository.ProfileRepository,
 	propertyEntryRepo repository.PropertyEntryRepository,
-	accountBusiness AccountBusiness) ProfileBusiness {
-	return &profileBusiness{
+	accountBusiness AccountBusiness,
+	opts ...ProfileBusinessOption) ProfileBusiness {
+	pb := &profileBusiness{
 		cfg:               cfg,
 		accountBusiness:   accountBusiness,
 		dek:               dek,
@@ -121,6 +131,18 @@ func NewProfileBusiness(_ context.Context, cfg *config.ProfileConfig, dek *confi
 		propertyEntryRepo: propertyEntryRepo,
 		eventsMan:         eventsMan,
 	}
+	for _, opt := range opts {
+		opt(pb)
+	}
+	return pb
+}
+
+// ProfileBusinessOption configures optional collaborators.
+type ProfileBusinessOption func(*profileBusiness)
+
+// WithPaymentIdentity enables the reserved payment-name properties.
+func WithPaymentIdentity(pi PaymentIdentityBusiness) ProfileBusinessOption {
+	return func(pb *profileBusiness) { pb.paymentIdentity = pi }
 }
 
 type profileBusiness struct {
@@ -134,6 +156,8 @@ type profileBusiness struct {
 	propertyEntryRepo repository.PropertyEntryRepository
 
 	eventsMan frevents.Manager
+
+	paymentIdentity PaymentIdentityBusiness
 }
 
 func (pb *profileBusiness) ToAPI(ctx context.Context,
@@ -151,7 +175,9 @@ func (pb *profileBusiness) ToAPI(ctx context.Context,
 		return nil, err
 	}
 	for _, c := range contactList {
-		contactObj, toAPIErr := c.ToAPI(pb.dek, true)
+		// The profile's own contacts carry their verified flag: products
+		// rank payment and notification contacts by it.
+		contactObj, toAPIErr := c.ToAPI(pb.dek, false)
 		if toAPIErr != nil {
 			return nil, toAPIErr
 		}
@@ -361,6 +387,16 @@ func (pb *profileBusiness) UpdateProfileProperties(
 		return nil, err
 	}
 
+	requested := len(properties)
+	properties, err = pb.applyReservedProperties(ctx, profile, properties, scoped)
+	if err != nil {
+		return nil, err
+	}
+	if requested > 0 && len(properties) == 0 {
+		// Only reserved commands: nothing to write to the ledger.
+		return pb.ToAPI(ctx, profile)
+	}
+
 	if err = pb.validateProperties(ctx, properties); err != nil {
 		return nil, err
 	}
@@ -385,29 +421,51 @@ func (pb *profileBusiness) UpdateProfileProperties(
 
 	// For global properties, rebuild the JSONB cache from latest entries
 	if !scoped {
-		latestEntries, latestErr := pb.propertyEntryRepo.LatestGlobalByProfile(ctx, profile.GetID())
-		if latestErr != nil {
-			return nil, data.ErrorConvertToAPI(latestErr)
+		if err = pb.rebuildGlobalProperties(ctx, profile); err != nil {
+			return nil, err
 		}
-
-		newProps := data.JSONMap{}
-		for _, e := range latestEntries {
-			newProps[e.Key] = e.Value
-		}
-		profile.Properties = newProps
-
-		affected, updateErr := pb.profileRepo.Update(ctx, profile, "properties")
-		if updateErr != nil {
-			return nil, data.ErrorConvertToAPI(updateErr)
-		}
-		// Row-level tenancy hides rows instead of failing: an update that
-		// reached no row must not be reported as applied.
-		if affected == 0 {
-			return nil, data.ErrorConvertToAPI(gorm.ErrRecordNotFound)
-		}
+		pb.reevaluateNameChange(ctx, profile, properties)
 	}
 
 	return pb.ToAPI(ctx, profile)
+}
+
+// rebuildGlobalProperties rebuilds the profile's JSONB properties cache
+// from the latest global ledger entries.
+func (pb *profileBusiness) rebuildGlobalProperties(ctx context.Context, profile *models.Profile) error {
+	latestEntries, err := pb.propertyEntryRepo.LatestGlobalByProfile(ctx, profile.GetID())
+	if err != nil {
+		return data.ErrorConvertToAPI(err)
+	}
+
+	newProps := data.JSONMap{}
+	for _, e := range latestEntries {
+		newProps[e.Key] = e.Value
+	}
+	profile.Properties = newProps
+
+	affected, err := pb.profileRepo.Update(ctx, profile, "properties")
+	if err != nil {
+		return data.ErrorConvertToAPI(err)
+	}
+	// Row-level tenancy hides rows instead of failing: an update that
+	// reached no row must not be reported as applied.
+	if affected == 0 {
+		return data.ErrorConvertToAPI(gorm.ErrRecordNotFound)
+	}
+	return nil
+}
+
+// reevaluateNameChange compares a new profile name with the names payments
+// were made under. Best effort: the update itself has succeeded.
+func (pb *profileBusiness) reevaluateNameChange(ctx context.Context, profile *models.Profile, patch data.JSONMap) {
+	if pb.paymentIdentity == nil || !touchesProfileName(patch) {
+		return
+	}
+	if err := pb.paymentIdentity.Reevaluate(ctx, profile); err != nil {
+		util.Log(ctx).WithError(err).WithField("profile_id", profile.GetID()).
+			Warn("could not re-evaluate payment names after a name change")
+	}
 }
 
 func (pb *profileBusiness) GetByIDAndPartition(
@@ -753,7 +811,7 @@ func (pb *profileBusiness) GetContacts(
 	found := make([]*profilev1.ContactObject, 0, len(contacts))
 	foundSet := make(map[string]struct{}, len(contacts))
 	for _, c := range contacts {
-		obj, toErr := c.ToAPI(pb.dek, true)
+		obj, toErr := c.ToAPI(pb.dek, false)
 		if toErr != nil {
 			return nil, nil, toErr
 		}
