@@ -17,6 +17,7 @@ func Migrate(ctx context.Context, dbManager datastore.Manager, migrationPath str
 		&models.Address{}, &models.ProfileAddress{}, &models.Verification{}, &models.VerificationAttempt{},
 		&models.RelationshipType{}, &models.Relationship{}, &models.Roster{},
 		&models.ProfileAccount{},
+		&models.PaymentNameSignal{}, &models.PaymentIdentityReview{},
 		&outbox.Event{},
 	)
 }

@@ -98,6 +98,11 @@ func NewProfileServer(
 		profileRepo,
 		propertyEntryRepo,
 		accountBusiness,
+		business.WithPaymentIdentity(business.NewPaymentIdentityBusiness(
+			cfg,
+			repository.NewPaymentIdentityRepository(dbPool),
+			profileRepo,
+		)),
 	)
 
 	rosterRepo := repository.NewRosterRepository(ctx, dbPool, workMan)
@@ -192,6 +197,10 @@ func (ps *ProfileServer) Search(ctx context.Context,
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	if filter, isReview := request.GetExtras().GetFields()[business.SearchExtraPaymentIdentityReview]; isReview {
+		return ps.searchPaymentIdentityReviews(ctx, filter.GetStringValue(), request, stream)
+	}
+
 	jobResult, err := ps.profileBusiness.SearchProfile(ctx, request)
 	if err != nil {
 		return errorutil.CleanErr(err)
@@ -221,6 +230,35 @@ func (ps *ProfileServer) Search(ctx context.Context,
 			}
 		}
 	}
+}
+
+// searchPaymentIdentityReviews streams the profiles whose payment names are
+// under review (or cleared), each with the computed payment_identity
+// summary. Internal callers only: payer names are never shown to users.
+func (ps *ProfileServer) searchPaymentIdentityReviews(
+	ctx context.Context,
+	filter string,
+	request *profilev1.SearchRequest,
+	stream profilev1connect.ProfileServiceSearchServerStream,
+) error {
+	if !business.IsInternalCaller(ctx) {
+		return connect.NewError(connect.CodePermissionDenied,
+			"payment name reviews are available to internal services only")
+	}
+	tenantID := request.GetExtras().GetFields()["tenant_id"].GetStringValue()
+	profiles, err := ps.profileBusiness.ListPaymentIdentityReviews(
+		ctx, tenantID, filter, int(request.GetCount()), int(request.GetPage()))
+	if err != nil {
+		return errorutil.CleanErr(err)
+	}
+	for _, profileObject := range profiles {
+		if sErr := stream.Send(
+			&profilev1.SearchResponse{Data: []*profilev1.ProfileObject{profileObject}},
+		); sErr != nil {
+			return errorutil.CleanErr(sErr)
+		}
+	}
+	return nil
 }
 
 func (ps *ProfileServer) Merge(

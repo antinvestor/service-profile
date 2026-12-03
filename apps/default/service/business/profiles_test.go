@@ -106,6 +106,11 @@ func (pts *ProfileTestSuite) getProfileBusinessWithAccounts(
 		profileRepo,
 		propertyEntryRepo,
 		accountBiz,
+		business.WithPaymentIdentity(business.NewPaymentIdentityBusiness(
+			cfg,
+			repository.NewPaymentIdentityRepository(dbPool),
+			profileRepo,
+		)),
 	), verificationRepo
 }
 
