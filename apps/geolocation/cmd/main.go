@@ -110,16 +110,6 @@ func main() { //nolint:funlen // wiring function
 	retentionBiz := business.NewRetentionBusiness(dbPool, cfg.RetentionBusinessConfig())
 	catchupBiz := business.NewCatchupBusiness(pointRepo, evtsMan, business.CatchupConfig{})
 
-	// Start the retention scheduler as a background goroutine.
-	// It runs immediately (including EnsurePartitions) and then every RetentionInterval.
-	retentionCtx, cancelRetention := context.WithCancel(ctx)
-	defer cancelRetention()
-	go retentionBiz.StartScheduler(retentionCtx)
-
-	catchupCtx, cancelCatchup := context.WithCancel(ctx)
-	defer cancelCatchup()
-	go catchupBiz.StartScheduler(catchupCtx)
-
 	// Setup HTTP handler with authentication and rate limiting.
 	sm := svc.SecurityManager()
 
@@ -143,7 +133,10 @@ func main() { //nolint:funlen // wiring function
 	mux.Handle("/", rl.Middleware(connectHandler))
 
 	// Register permission manifest and event consumers, then start service.
-	svc.Init(ctx,
+	// Schedulers are one frame background consumer: the service starts and
+	// stops that goroutine with its own lifecycle. Each pass still takes an
+	// advisory lock so a second replica skips the run.
+	initOpts := []frame.Option{
 		frame.WithHTTPHandler(mux),
 		frame.WithRegisterEvents(
 			events.NewLocationPointConsumer(
@@ -154,7 +147,15 @@ func main() { //nolint:funlen // wiring function
 			events.NewGeoEventConsumer(),
 			events.NewRouteDeviationConsumer(),
 		),
-	)
+	}
+	if cfg.SchedulersEnabled {
+		initOpts = append(initOpts, frame.WithBackgroundConsumer(
+			business.NewSchedulers(retentionBiz, catchupBiz).Run,
+		))
+	} else {
+		log.Info("background schedulers disabled", "env", "SCHEDULERS_ENABLED")
+	}
+	svc.Init(ctx, initOpts...)
 
 	if runErr := svc.Run(ctx, ""); runErr != nil {
 		log.WithError(runErr).Fatal("could not run server")

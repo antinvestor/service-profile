@@ -53,6 +53,10 @@ type GeolocationConfig struct {
 	RetentionPartitionMonths   int `envDefault:"3"     env:"RETENTION_PARTITION_MONTHS"`
 	RetentionBatchSize         int `envDefault:"10000" env:"RETENTION_BATCH_SIZE"`
 
+	// SchedulersEnabled turns the retention and catch-up loops on.
+	// Unset defaults to true so a single replica keeps running them.
+	SchedulersEnabled bool `envDefault:"true" env:"SCHEDULERS_ENABLED"`
+
 	// Rate limiting.
 	RateLimitRequestsPerMinute int    `envDefault:"600" env:"RATE_LIMIT_REQUESTS_PER_MINUTE"`
 	RateLimitTrustedProxies    string `envDefault:""    env:"RATE_LIMIT_TRUSTED_PROXIES"`

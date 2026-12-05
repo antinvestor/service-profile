@@ -86,6 +86,17 @@ func (c *LocationPointConsumer) Execute(ctx context.Context, payload any) error 
 
 	log := util.Log(ctx)
 	ctx = models.ContextWithEventTenancy(ctx, event.EventTenancy, event.SubjectID)
+
+	alreadyProcessed, processedErr := c.pointRepo.IsProcessed(ctx, event.PointID)
+	if processedErr != nil {
+		spanErr = fmt.Errorf("read processing state: %w", processedErr)
+		return spanErr
+	}
+	if alreadyProcessed {
+		log.Debug("skipping already processed location point", "point_id", event.PointID)
+		return nil
+	}
+
 	log.Debug("processing location point event",
 		"point_id", event.PointID,
 		"subject_id", event.SubjectID,

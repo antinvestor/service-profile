@@ -86,10 +86,14 @@ func (et GeoEventType) String() string {
 
 type LocationPointProcessingState int32
 
+// Location point processing_state values. Numbers are stored and must not be
+// reordered. Queued is the catch-up claim marker. The column is an
+// unconstrained SMALLINT, so no migration is required.
 const (
 	LocationPointProcessingStatePending LocationPointProcessingState = iota
 	LocationPointProcessingStateProcessed
 	LocationPointProcessingStateFailed
+	LocationPointProcessingStateQueued
 )
 
 // LocationPoint represents a single location observation from a device or subject.
