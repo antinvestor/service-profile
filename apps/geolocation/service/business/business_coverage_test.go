@@ -149,29 +149,13 @@ func (s *BusinessSuite) TestLookupsSchedulersAndEdgeCases() {
 			PartitionMaintenanceMonths: 1,
 			RetentionInterval:          time.Millisecond,
 		})
-		retentionCtx, cancelRetention := context.WithCancel(ctx)
-		retentionDone := make(chan struct{})
-		go func() {
-			defer close(retentionDone)
-			retention.StartScheduler(retentionCtx)
-		}()
-		time.Sleep(5 * time.Millisecond)
-		cancelRetention()
-		<-retentionDone
-
 		catchup := geobusiness.NewCatchupBusiness(stack.PointRepo, svc.EventsManager(), geobusiness.CatchupConfig{
 			BatchSize: 1,
 			Interval:  time.Millisecond,
 		})
-		catchupCtx, cancelCatchup := context.WithCancel(ctx)
-		catchupDone := make(chan struct{})
-		go func() {
-			defer close(catchupDone)
-			catchup.StartScheduler(catchupCtx)
-		}()
-		time.Sleep(5 * time.Millisecond)
-		cancelCatchup()
-		<-catchupDone
+		runCtx, cancelRun := context.WithTimeout(ctx, 20*time.Millisecond)
+		defer cancelRun()
+		require.NoError(t, geobusiness.NewSchedulers(retention, catchup).Run(runCtx))
 	})
 }
 

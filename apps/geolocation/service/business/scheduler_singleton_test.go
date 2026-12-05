@@ -12,6 +12,7 @@ import (
 	"github.com/pitabwire/frame/v3/frametests/definition"
 	"github.com/pitabwire/frame/v3/queue"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 
 	geobusiness "github.com/antinvestor/service-profile/apps/geolocation/service/business"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/models"
@@ -40,40 +41,45 @@ func (e *recordingEmitter) Strict() bool { return false }
 func (e *recordingEmitter) SetStrict(bool) {}
 
 // holdSchedulerLock acquires lockID and blocks in the critical section until
-// the returned release func runs.
+// the returned release func runs. errgroup owns the extra goroutine.
 func holdSchedulerLock(
 	ctx context.Context,
 	dbPool pool.Pool,
 	lockID int64,
-) (func(), error) {
+) (func() error, error) {
 	started := make(chan struct{})
 	releaseCh := make(chan struct{})
-	result := make(chan error, 1)
-	go func() {
-		_, runErr := geobusiness.TryWithAdvisoryLock(ctx, dbPool, lockID, func(context.Context) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
+		acquired, err := geobusiness.TryWithAdvisoryLock(groupCtx, dbPool, lockID, func(context.Context) error {
 			close(started)
 			select {
 			case <-releaseCh:
-			case <-ctx.Done():
+			case <-groupCtx.Done():
 			}
 			return nil
 		})
-		result <- runErr
-	}()
+		if err != nil {
+			return err
+		}
+		if !acquired {
+			return errors.New("scheduler lock was not acquired")
+		}
+		return nil
+	})
 
 	select {
 	case <-started:
-		return func() {
+		return func() error {
 			close(releaseCh)
-			<-result
+			return group.Wait()
 		}, nil
-	case err := <-result:
+	case <-groupCtx.Done():
+		err := group.Wait()
 		if err == nil {
-			err = errors.New("scheduler lock was not acquired")
+			err = ctx.Err()
 		}
 		return nil, err
-	case <-ctx.Done():
-		return nil, ctx.Err()
 	}
 }
 
@@ -95,10 +101,10 @@ func assertOnlyOneSchedulerRun(ctx context.Context, t *testing.T, dbPool pool.Po
 	var ran atomic.Int32
 	started := make(chan struct{})
 	release := make(chan struct{})
-	firstDone := make(chan error, 1)
-	go func() {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error {
 		_, err := geobusiness.TryWithAdvisoryLock(
-			ctx,
+			groupCtx,
 			dbPool,
 			geobusiness.RetentionSchedulerLockID,
 			func(context.Context) error {
@@ -108,8 +114,8 @@ func assertOnlyOneSchedulerRun(ctx context.Context, t *testing.T, dbPool pool.Po
 				return nil
 			},
 		)
-		firstDone <- err
-	}()
+		return err
+	})
 	<-started
 
 	acquired, err := geobusiness.TryWithAdvisoryLock(
@@ -135,7 +141,7 @@ func assertOnlyOneSchedulerRun(ctx context.Context, t *testing.T, dbPool pool.Po
 	require.True(t, otherAcquired)
 
 	close(release)
-	require.NoError(t, <-firstDone)
+	require.NoError(t, group.Wait())
 }
 
 func assertLockedSchedulersSkipWork(
@@ -166,7 +172,7 @@ func assertLockedSchedulersSkipWork(
 	kept, err := pointRepo.GetByID(ctx, oldPoint.GetID())
 	require.NoError(t, err)
 	require.Equal(t, oldPoint.GetID(), kept.GetID())
-	releaseRetention()
+	require.NoError(t, releaseRetention())
 
 	require.NoError(t, retention.RunRetention(ctx))
 	_, err = pointRepo.GetByID(ctx, oldPoint.GetID())
@@ -187,7 +193,7 @@ func assertLockedSchedulersSkipWork(
 	unchanged, err := pointRepo.GetByID(ctx, pendingPoint.GetID())
 	require.NoError(t, err)
 	require.Equal(t, models.LocationPointProcessingStatePending, unchanged.ProcessingState)
-	releaseCatchup()
+	require.NoError(t, releaseCatchup())
 
 	require.NoError(t, catchup.RunCatchup(ctx))
 	require.Equal(t, int32(1), emitter.count.Load())

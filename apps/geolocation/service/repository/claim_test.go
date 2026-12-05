@@ -2,12 +2,12 @@ package repository_test
 
 import (
 	"context"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/pitabwire/frame/v3/frametests/definition"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/antinvestor/service-profile/apps/geolocation/service/models"
 )
@@ -58,17 +58,18 @@ func (s *RepositorySuite) TestClaimPendingForProcessingIsExclusive() {
 			require.NoError(t, stack.PointRepo.Create(ctx, point))
 		}
 
-		var wg sync.WaitGroup
 		claimed := make([][]*models.LocationPoint, 2)
 		claimErrs := make([]error, 2)
+		group := new(errgroup.Group)
 		for i := range claimed {
-			wg.Add(1)
-			go func(i int) {
-				defer wg.Done()
-				claimed[i], claimErrs[i] = stack.PointRepo.GetPendingForProcessing(ctx, concurrentPoints)
-			}(i)
+			group.Go(func() error {
+				batch, claimErr := stack.PointRepo.GetPendingForProcessing(ctx, concurrentPoints)
+				claimed[i] = batch
+				claimErrs[i] = claimErr
+				return claimErr
+			})
 		}
-		wg.Wait()
+		require.NoError(t, group.Wait())
 
 		seen := make(map[string]struct{}, concurrentPoints)
 		for i := range claimed {

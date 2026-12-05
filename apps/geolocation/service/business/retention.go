@@ -44,8 +44,8 @@ type RetentionBusiness interface {
 	RunRetention(ctx context.Context) error
 	// EnsurePartitions creates future partitions for partitioned tables.
 	EnsurePartitions(ctx context.Context) error
-	// StartScheduler runs RunRetention periodically. Blocks until ctx is cancelled.
-	StartScheduler(ctx context.Context)
+	// Interval is how often retention runs.
+	Interval() time.Duration
 }
 
 type retentionBusiness struct {
@@ -77,30 +77,9 @@ func NewRetentionBusiness(dbPool pool.Pool, cfg RetentionConfig) RetentionBusine
 	return &retentionBusiness{dbPool: dbPool, cfg: cfg}
 }
 
-// StartScheduler runs RunRetention on a periodic timer. Blocks until ctx is cancelled.
-// Runs retention immediately on first call, then every RetentionInterval.
-func (b *retentionBusiness) StartScheduler(ctx context.Context) {
-	log := util.Log(ctx)
-
-	// Run once immediately at startup.
-	if err := b.RunRetention(ctx); err != nil {
-		log.WithError(err).Error("initial retention run failed")
-	}
-
-	ticker := time.NewTicker(b.cfg.RetentionInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			log.Info("retention scheduler stopped")
-			return
-		case <-ticker.C:
-			if err := b.RunRetention(ctx); err != nil {
-				log.WithError(err).Error("scheduled retention run failed")
-			}
-		}
-	}
+// Interval is how often retention runs.
+func (b *retentionBusiness) Interval() time.Duration {
+	return b.cfg.RetentionInterval
 }
 
 // RunRetention deletes expired location points, geo events, and stale mutable state in batches.

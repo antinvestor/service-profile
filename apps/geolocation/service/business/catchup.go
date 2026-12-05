@@ -24,7 +24,7 @@ const (
 
 type CatchupBusiness interface {
 	RunCatchup(ctx context.Context) error
-	StartScheduler(ctx context.Context)
+	Interval() time.Duration
 }
 
 type catchupBusiness struct {
@@ -52,27 +52,9 @@ func NewCatchupBusiness(
 	}
 }
 
-func (b *catchupBusiness) StartScheduler(ctx context.Context) {
-	log := util.Log(ctx)
-
-	if err := b.RunCatchup(ctx); err != nil {
-		log.WithError(err).Error("initial catchup run failed")
-	}
-
-	ticker := time.NewTicker(b.cfg.Interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			log.Info("catchup scheduler stopped")
-			return
-		case <-ticker.C:
-			if err := b.RunCatchup(ctx); err != nil {
-				log.WithError(err).Error("scheduled catchup run failed")
-			}
-		}
-	}
+// Interval is how often catch-up runs.
+func (b *catchupBusiness) Interval() time.Duration {
+	return b.cfg.Interval
 }
 
 func (b *catchupBusiness) RunCatchup(ctx context.Context) error {
