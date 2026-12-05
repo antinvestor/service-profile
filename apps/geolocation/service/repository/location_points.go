@@ -2,7 +2,9 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/pitabwire/frame/v3/datastore"
@@ -12,6 +14,30 @@ import (
 
 	"github.com/antinvestor/service-profile/apps/geolocation/service/models"
 )
+
+// claimPendingSQL claims a batch on the primary. The subquery locks candidate
+// rows with SKIP LOCKED so two callers cannot return the same point. Claimed
+// rows move to queued and are not selected again until processing fails.
+const claimPendingSQL = `
+WITH claimed AS (
+    SELECT id, true_created_at
+    FROM location_points
+    WHERE processing_state IN (?, ?)
+      AND deleted_at IS NULL
+    ORDER BY ingested_at ASC
+    LIMIT ?
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE location_points AS lp
+SET processing_state = ?,
+    processing_error = '',
+    processed_at = NULL,
+    modified_at = NOW()
+FROM claimed
+WHERE lp.id = claimed.id
+  AND lp.true_created_at = claimed.true_created_at
+RETURNING lp.*
+`
 
 type locationPointRepository struct {
 	datastore.BaseRepository[*models.LocationPoint]
@@ -62,25 +88,44 @@ func (r *locationPointRepository) GetPendingForProcessing(
 	ctx context.Context,
 	limit int,
 ) ([]*models.LocationPoint, error) {
+	if limit <= 0 {
+		return nil, errors.New("claim pending location points: limit must be positive")
+	}
+
 	var points []*models.LocationPoint
-
-	db := r.Pool().DB(ctx, true)
-	query := db.Where(
-		"processing_state IN ? AND deleted_at IS NULL",
-		[]models.LocationPointProcessingState{
-			models.LocationPointProcessingStatePending,
-			models.LocationPointProcessingStateFailed,
-		},
-	).Order("ingested_at ASC")
-	if limit > 0 {
-		query = query.Limit(limit)
+	// Primary, not the read replica: the claim has to be the write that
+	// other replicas then observe.
+	err := r.Pool().DB(ctx, false).Raw(
+		claimPendingSQL,
+		models.LocationPointProcessingStatePending,
+		models.LocationPointProcessingStateFailed,
+		limit,
+		models.LocationPointProcessingStateQueued,
+	).Scan(&points).Error
+	if err != nil {
+		return nil, fmt.Errorf("claim pending location points: %w", err)
 	}
 
-	if err := query.Find(&points).Error; err != nil {
-		return nil, fmt.Errorf("get pending location points: %w", err)
-	}
-
+	slices.SortFunc(points, func(left, right *models.LocationPoint) int {
+		return left.IngestedAt.Compare(right.IngestedAt)
+	})
 	return points, nil
+}
+
+func (r *locationPointRepository) IsProcessed(ctx context.Context, pointID string) (bool, error) {
+	var states []models.LocationPointProcessingState
+	err := r.Pool().DB(ctx, false).
+		Model(&models.LocationPoint{}).
+		Where("id = ?", pointID).
+		Limit(1).
+		Pluck("processing_state", &states).Error
+	if err != nil {
+		return false, fmt.Errorf("read processing state for point %s: %w", pointID, err)
+	}
+	if len(states) == 0 {
+		return false, nil
+	}
+	return states[0] == models.LocationPointProcessingStateProcessed, nil
 }
 
 func (r *locationPointRepository) MarkProcessed(

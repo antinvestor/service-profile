@@ -110,15 +110,19 @@ func main() { //nolint:funlen // wiring function
 	retentionBiz := business.NewRetentionBusiness(dbPool, cfg.RetentionBusinessConfig())
 	catchupBiz := business.NewCatchupBusiness(pointRepo, evtsMan, business.CatchupConfig{})
 
-	// Start the retention scheduler as a background goroutine.
-	// It runs immediately (including EnsurePartitions) and then every RetentionInterval.
-	retentionCtx, cancelRetention := context.WithCancel(ctx)
-	defer cancelRetention()
-	go retentionBiz.StartScheduler(retentionCtx)
+	// Schedulers are per-run single-flight (advisory lock) but still optional so
+	// a pod can serve traffic without background work. Default is enabled.
+	if cfg.SchedulersEnabled {
+		retentionCtx, cancelRetention := context.WithCancel(ctx)
+		defer cancelRetention()
+		go retentionBiz.StartScheduler(retentionCtx)
 
-	catchupCtx, cancelCatchup := context.WithCancel(ctx)
-	defer cancelCatchup()
-	go catchupBiz.StartScheduler(catchupCtx)
+		catchupCtx, cancelCatchup := context.WithCancel(ctx)
+		defer cancelCatchup()
+		go catchupBiz.StartScheduler(catchupCtx)
+	} else {
+		log.Info("background schedulers disabled", "env", "SCHEDULERS_ENABLED")
+	}
 
 	// Setup HTTP handler with authentication and rate limiting.
 	sm := svc.SecurityManager()

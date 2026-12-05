@@ -104,8 +104,13 @@ func (b *retentionBusiness) StartScheduler(ctx context.Context) {
 }
 
 // RunRetention deletes expired location points, geo events, and stale mutable state in batches.
-// Designed to be called periodically via StartScheduler.
-func (b *retentionBusiness) RunRetention(ctx context.Context) error { //nolint:gocognit // sequential retention steps
+// A run that cannot acquire the scheduler lock is skipped so only one replica works at a time.
+func (b *retentionBusiness) RunRetention(ctx context.Context) error {
+	return runAsSingleRunner(ctx, b.dbPool, RetentionSchedulerLockID, "retention", b.runRetention)
+}
+
+// runRetention deletes expired rows and maintains partitions. The caller holds the scheduler lock.
+func (b *retentionBusiness) runRetention(ctx context.Context) error { //nolint:gocognit // sequential retention steps
 	log := util.Log(ctx)
 
 	// Delete expired location points.

@@ -76,17 +76,21 @@ func (b *catchupBusiness) StartScheduler(ctx context.Context) {
 }
 
 func (b *catchupBusiness) RunCatchup(ctx context.Context) error {
+	return runAsSingleRunner(ctx, b.pointRepo.Pool(), CatchupSchedulerLockID, "catchup", b.runCatchup)
+}
+
+func (b *catchupBusiness) runCatchup(ctx context.Context) error {
 	log := util.Log(ctx)
 
 	points, err := b.pointRepo.GetPendingForProcessing(ctx, b.cfg.BatchSize)
 	if err != nil {
-		return fmt.Errorf("query pending location points: %w", err)
+		return fmt.Errorf("claim pending location points: %w", err)
 	}
 	if len(points) == 0 {
 		return nil
 	}
 
-	log.Info("catchup: found pending location points", "count", len(points))
+	log.Info("catchup: claimed location points", "count", len(points))
 
 	var emitted int
 	for _, point := range points {
@@ -110,6 +114,13 @@ func (b *catchupBusiness) RunCatchup(ctx context.Context) error {
 				"point_id", point.GetID(),
 				"subject_id", point.SubjectID,
 			)
+			// Leave the point failed so a later run can claim it again. A
+			// successful claim stays queued until the consumer finishes it.
+			if markErr := b.pointRepo.MarkFailed(ctx, point.GetID(), emitErr); markErr != nil {
+				log.WithError(markErr).Error("catchup: failed to mark point failed",
+					"point_id", point.GetID(),
+				)
+			}
 			continue
 		}
 		emitted++

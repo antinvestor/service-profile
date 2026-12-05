@@ -20,7 +20,13 @@ type LocationPointRepository interface {
 		from, to time.Time,
 		limit, offset int,
 	) ([]*models.LocationPoint, error)
+	// GetPendingForProcessing claims up to limit pending or failed points on the
+	// primary, setting processing_state to queued. FOR UPDATE SKIP LOCKED keeps
+	// concurrent claims disjoint. limit must be positive.
 	GetPendingForProcessing(ctx context.Context, limit int) ([]*models.LocationPoint, error)
+	// IsProcessed reports whether the point has already been processed.
+	// A missing point returns false.
+	IsProcessed(ctx context.Context, pointID string) (bool, error)
 	MarkProcessed(ctx context.Context, pointID string) error
 	MarkFailed(ctx context.Context, pointID string, processingErr error) error
 }
