@@ -83,6 +83,30 @@ func holdSchedulerLock(
 	}
 }
 
+func (s *BusinessSuite) TestAdvisoryLockReleasesWhenContextIsCancelled() {
+	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		baseCtx, svc := s.CreateService(t, dep)
+		stack := newBusinessStack(baseCtx, svc)
+		ctx := s.scopedContext(baseCtx, "subject-cancel-lock")
+		dbPool := stack.PointRepo.Pool()
+
+		lockCtx, cancel := context.WithCancel(ctx)
+		release, err := holdSchedulerLock(lockCtx, dbPool, geobusiness.CatchupSchedulerLockID)
+		require.NoError(t, err)
+		cancel()
+		require.NoError(t, release())
+
+		acquired, err := geobusiness.TryWithAdvisoryLock(
+			ctx,
+			dbPool,
+			geobusiness.CatchupSchedulerLockID,
+			func(context.Context) error { return nil },
+		)
+		require.NoError(t, err)
+		require.True(t, acquired, "cancelling the holder must release the advisory lock")
+	})
+}
+
 func (s *BusinessSuite) TestConcurrentSchedulerRuns() {
 	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
 		baseCtx, svc := s.CreateService(t, dep)

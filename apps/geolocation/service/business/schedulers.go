@@ -7,10 +7,13 @@ import (
 	"github.com/pitabwire/util"
 )
 
-// Schedulers runs retention and catch-up on one loop until ctx is cancelled.
-// Register Run with frame.WithBackgroundConsumer so the service owns the
-// goroutine and stops it on shutdown. Each pass still takes its own advisory
-// lock, so only one replica does the work.
+// Schedulers is the geolocation domain reaper. Retention and catch-up both
+// maintain rows that already exist, so they are one bounded loop rather than
+// a queue, an internal event, or a worker-pool job: the work is same-process,
+// longer than a fast event, and not a one-off batch. Register Run with
+// frame.WithBackgroundConsumer. The service starts that single loop and
+// cancels it on shutdown. Each pass still takes its own advisory lock, so
+// only one replica does the work.
 type Schedulers struct {
 	retention RetentionBusiness
 	catchup   CatchupBusiness

@@ -6,7 +6,6 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
-	"time"
 
 	dialectpg "github.com/pitabwire/frame/v3/datastore/dialect/postgres"
 	"github.com/pitabwire/frame/v3/datastore/pool"
@@ -21,8 +20,6 @@ const (
 	RetentionSchedulerLockID int64 = 74001001
 	// CatchupSchedulerLockID serializes catch-up runs across replicas.
 	CatchupSchedulerLockID int64 = 74001002
-
-	advisoryLockDiscardTimeout = 2 * time.Second
 )
 
 // TryWithAdvisoryLock runs fn while this process holds
@@ -36,6 +33,10 @@ const (
 //
 // The transaction stays open for the whole run and is otherwise idle, so
 // idle_in_transaction_session_timeout must be 0 or longer than the run.
+// The transaction uses the caller's context: cancellation ends the lock and
+// the guarded work together. Frame's migration AdvisoryLock is blocking and
+// detaches its transaction from cancellation; this helper stays non-blocking
+// and does not, because a cancelled pass must not keep running.
 func TryWithAdvisoryLock(
 	ctx context.Context,
 	dbPool pool.Pool,
@@ -60,11 +61,11 @@ func TryWithAdvisoryLock(
 
 	tx, acquired, err := tryAdvisoryXactLock(ctx, conn, lockID)
 	if err != nil {
-		_ = conn.Close()
+		util.CloseAndLogOnError(ctx, conn, "closing advisory lock connection")
 		return false, err
 	}
 	if !acquired {
-		_ = conn.Close()
+		util.CloseAndLogOnError(ctx, conn, "closing advisory lock connection")
 		return false, nil
 	}
 
@@ -96,9 +97,9 @@ func runAsSingleRunner(
 // On success the open transaction holds the lock. Otherwise the transaction
 // has been rolled back.
 func tryAdvisoryXactLock(ctx context.Context, conn *sql.Conn, lockID int64) (*sql.Tx, bool, error) {
-	// Not bound to ctx's cancellation: database/sql would roll the
-	// transaction back and drop the lock while fn is still running.
-	tx, err := conn.BeginTx(context.WithoutCancel(ctx), &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	// Same context as the guarded work. Cancellation rolls this transaction
+	// back, which releases the advisory lock.
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return nil, false, fmt.Errorf("advisory lock: begin: %w", err)
 	}
@@ -130,7 +131,7 @@ func tryAdvisoryXactLock(ctx context.Context, conn *sql.Conn, lockID int64) (*sq
 func releaseAdvisoryLock(ctx context.Context, conn *sql.Conn, tx *sql.Tx, lockID int64) {
 	err := tx.Rollback()
 	if err == nil || errors.Is(err, sql.ErrTxDone) {
-		_ = conn.Close()
+		util.CloseAndLogOnError(ctx, conn, "closing advisory lock connection")
 		return
 	}
 
@@ -139,28 +140,25 @@ func releaseAdvisoryLock(ctx context.Context, conn *sql.Conn, tx *sql.Tx, lockID
 		"lock_id", lockID,
 	)
 	discardLockedSession(ctx, conn)
-	_ = conn.Close()
+	util.CloseAndLogOnError(ctx, conn, "closing advisory lock connection")
 }
 
 func discardLockedSession(ctx context.Context, conn *sql.Conn) {
-	closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), advisoryLockDiscardTimeout)
-	defer cancel()
-
 	rawErr := conn.Raw(func(driverConn any) error {
 		unbound, ok := driverConn.(dialectpg.UnboundConn)
 		if !ok || unbound.UnboundPgxConn() == nil {
-			util.Log(closeCtx).Error(
+			util.Log(ctx).Error(
 				"scheduler advisory lock session has an unknown driver connection",
 				"driver_conn", fmt.Sprintf("%T", driverConn),
 			)
 			return driver.ErrBadConn
 		}
-		if closeErr := unbound.UnboundPgxConn().Close(closeCtx); closeErr != nil {
-			util.Log(closeCtx).WithError(closeErr).Warn("closing scheduler advisory lock session")
+		if closeErr := unbound.UnboundPgxConn().Close(ctx); closeErr != nil {
+			util.Log(ctx).WithError(closeErr).Warn("closing scheduler advisory lock session")
 		}
 		return driver.ErrBadConn
 	})
 	if rawErr != nil && !errors.Is(rawErr, driver.ErrBadConn) {
-		util.Log(closeCtx).WithError(rawErr).Warn("discarding scheduler advisory lock session")
+		util.Log(ctx).WithError(rawErr).Warn("discarding scheduler advisory lock session")
 	}
 }
