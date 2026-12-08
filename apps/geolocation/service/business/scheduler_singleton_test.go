@@ -188,7 +188,6 @@ func assertLockedSchedulersSkipWork(
 		GeofenceStateStaleDays:     1,
 		RetentionBatchSize:         100,
 		PartitionMaintenanceMonths: 1,
-		RetentionInterval:          time.Hour,
 	})
 	releaseRetention, err := holdSchedulerLock(ctx, dbPool, geobusiness.RetentionSchedulerLockID)
 	require.NoError(t, err)
@@ -208,7 +207,6 @@ func assertLockedSchedulersSkipWork(
 	emitter := &recordingEmitter{}
 	catchup := geobusiness.NewCatchupBusiness(pointRepo, emitter, geobusiness.CatchupConfig{
 		BatchSize: 10,
-		Interval:  time.Hour,
 	})
 	releaseCatchup, err := holdSchedulerLock(ctx, dbPool, geobusiness.CatchupSchedulerLockID)
 	require.NoError(t, err)

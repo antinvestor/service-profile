@@ -1,0 +1,82 @@
+{
+  "version": "1.2",
+  "name": "geolocation_catchup",
+  "description": "Catch-up pass: claim pending location points and re-emit them for evaluation.",
+  "input": {
+    "schedule_name": "geolocation_catchup"
+  },
+  "config": {
+    "process_commands": [
+      "geolocation.v1.GeolocationService/RunScheduledJob"
+    ],
+    "terminal_states": [
+      "stalled"
+    ],
+    "owner": "profile"
+  },
+  "schedules": [
+    {
+      "name": "geolocation_catchup",
+      "cron_expr": "${CATCHUP_CRON}",
+      "timezone": "UTC",
+      "input_payload": {}
+    }
+  ],
+  "steps": [
+    {
+      "id": "run",
+      "type": "call",
+      "name": "RUN — one catch-up pass",
+      "call": {
+        "action": "connect.call",
+        "input": {
+          "service": "geolocation.v1.GeolocationService",
+          "rpc": "RunScheduledJob",
+          "request": {
+            "job": "SCHEDULED_JOB_CATCHUP"
+          },
+          "endpoint": "${SERVICE_ENDPOINT}"
+        },
+        "output_var": "batch"
+      },
+      "retry": {
+        "max_attempts": 3,
+        "initial_interval": "10s",
+        "backoff_coefficient": 2.0,
+        "max_interval": "2m"
+      },
+      "on_success": [
+        {
+          "condition": "true",
+          "target": "end"
+        }
+      ],
+      "on_failure": "stalled"
+    },
+    {
+      "id": "stalled",
+      "type": "call",
+      "name": "STALLED — the pass failed after retries; the next schedule tries again",
+      "call": {
+        "action": "log.entry",
+        "input": {
+          "level": "error",
+          "message": "geolocation_catchup stalled after retries"
+        }
+      },
+      "on_success": "end"
+    },
+    {
+      "id": "end",
+      "type": "call",
+      "name": "END",
+      "call": {
+        "action": "log.entry",
+        "input": {
+          "level": "info",
+          "message": "geolocation_catchup done"
+        }
+      }
+    }
+  ]
+}

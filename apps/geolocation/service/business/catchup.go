@@ -3,7 +3,6 @@ package business
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/pitabwire/frame/v3/events"
 	"github.com/pitabwire/util"
@@ -14,17 +13,12 @@ import (
 
 type CatchupConfig struct {
 	BatchSize int
-	Interval  time.Duration
 }
 
-const (
-	defaultCatchupBatchSize = 500
-	defaultCatchupInterval  = 5 * time.Minute
-)
+const defaultCatchupBatchSize = 500
 
 type CatchupBusiness interface {
 	RunCatchup(ctx context.Context) error
-	Interval() time.Duration
 }
 
 type catchupBusiness struct {
@@ -41,20 +35,12 @@ func NewCatchupBusiness(
 	if cfg.BatchSize <= 0 {
 		cfg.BatchSize = defaultCatchupBatchSize
 	}
-	if cfg.Interval <= 0 {
-		cfg.Interval = defaultCatchupInterval
-	}
 
 	return &catchupBusiness{
 		pointRepo: pointRepo,
 		eventsMan: eventsMan,
 		cfg:       cfg,
 	}
-}
-
-// Interval is how often catch-up runs.
-func (b *catchupBusiness) Interval() time.Duration {
-	return b.cfg.Interval
 }
 
 func (b *catchupBusiness) RunCatchup(ctx context.Context) error {

@@ -1,7 +1,6 @@
 package config //nolint:testpackage // tests access unexported config fields
 
 import (
-	"os"
 	"testing"
 	"time"
 
@@ -48,21 +47,12 @@ func TestDerivedConfigs(t *testing.T) {
 	require.Len(t, cfg.RateLimitConfig().TrustedProxies, 2)
 }
 
-func TestSchedulersEnabledEnv(t *testing.T) {
-	t.Run("defaults to true", func(t *testing.T) {
-		t.Setenv("SCHEDULERS_ENABLED", "placeholder")
-		require.NoError(t, os.Unsetenv("SCHEDULERS_ENABLED"))
+func TestScheduleIntervalsFromEnv(t *testing.T) {
+	t.Setenv("RETENTION_INTERVAL", "12h")
+	t.Setenv("CATCHUP_INTERVAL", "10m")
 
-		cfg, err := env.ParseAs[GeolocationConfig]()
-		require.NoError(t, err)
-		require.True(t, cfg.SchedulersEnabled)
-	})
-
-	t.Run("can be disabled", func(t *testing.T) {
-		t.Setenv("SCHEDULERS_ENABLED", "false")
-
-		cfg, err := env.ParseAs[GeolocationConfig]()
-		require.NoError(t, err)
-		require.False(t, cfg.SchedulersEnabled)
-	})
+	cfg, err := env.ParseAs[GeolocationConfig]()
+	require.NoError(t, err)
+	require.Equal(t, 12*time.Hour, cfg.RetentionInterval)
+	require.Equal(t, 10*time.Minute, cfg.CatchupInterval)
 }

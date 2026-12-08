@@ -27,6 +27,7 @@ import (
 	"github.com/antinvestor/service-profile/apps/geolocation/service/handlers"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/observability"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/repository"
+	"github.com/antinvestor/service-profile/apps/geolocation/service/trustage"
 )
 
 func main() { //nolint:funlen // wiring function
@@ -55,6 +56,10 @@ func main() { //nolint:funlen // wiring function
 	sd := geolocationv1.File_geolocation_v1_geolocation_proto.Services().ByName("GeolocationService")
 	svc.Setup().RegisterFunc(setup.NameMigrate, func(ctx context.Context) error {
 		return repository.Migrate(ctx, dbManager, cfg.GetDatabaseMigrationPath())
+	})
+	// Trustage schedules are setup-only. Runtime never registers them.
+	svc.Setup().RegisterFunc(trustage.StepName, func(ctx context.Context) error {
+		return trustage.Sync(ctx, &cfg, cfg.RetentionInterval, cfg.CatchupInterval, cfg.IsRunSecurely())
 	})
 
 	if frame.ShouldRunSetup(&cfg) {
@@ -119,7 +124,7 @@ func main() { //nolint:funlen // wiring function
 	geoServer := handlers.NewGeolocationServer(
 		svc, functionChecker, ingestionBiz, areaBiz, routeBiz, proximityBiz, trackBiz, metrics,
 		cfg.MaxRequestBodyBytes,
-	)
+	).WithScheduledJobs(retentionBiz, catchupBiz)
 
 	// Rate limiter middleware.
 	rl := handlers.NewRateLimitMiddleware(cfg.RateLimitConfig())
@@ -132,11 +137,9 @@ func main() { //nolint:funlen // wiring function
 	mux.Handle("/openapi.yaml", handlers.OpenAPIHandler())
 	mux.Handle("/", rl.Middleware(connectHandler))
 
-	// Register permission manifest and event consumers, then start service.
-	// Schedulers are one frame background consumer: the service starts and
-	// stops that goroutine with its own lifecycle. Each pass still takes an
-	// advisory lock so a second replica skips the run.
-	initOpts := []frame.Option{
+	// Runtime: HTTP and event consumers. Schedules are registered only by the
+	// setup job above. Trustage calls RunScheduledJob for each tick.
+	svc.Init(ctx,
 		frame.WithHTTPHandler(mux),
 		frame.WithRegisterEvents(
 			events.NewLocationPointConsumer(
@@ -147,15 +150,7 @@ func main() { //nolint:funlen // wiring function
 			events.NewGeoEventConsumer(),
 			events.NewRouteDeviationConsumer(),
 		),
-	}
-	if cfg.SchedulersEnabled {
-		initOpts = append(initOpts, frame.WithBackgroundConsumer(
-			business.NewSchedulers(retentionBiz, catchupBiz).Run,
-		))
-	} else {
-		log.Info("background schedulers disabled", "env", "SCHEDULERS_ENABLED")
-	}
-	svc.Init(ctx, initOpts...)
+	)
 
 	if runErr := svc.Run(ctx, ""); runErr != nil {
 		log.WithError(runErr).Fatal("could not run server")

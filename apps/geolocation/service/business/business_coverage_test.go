@@ -1,7 +1,6 @@
 package business_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -147,15 +146,12 @@ func (s *BusinessSuite) TestLookupsSchedulersAndEdgeCases() {
 			GeofenceStateStaleDays:     1,
 			RetentionBatchSize:         10,
 			PartitionMaintenanceMonths: 1,
-			RetentionInterval:          time.Millisecond,
 		})
 		catchup := geobusiness.NewCatchupBusiness(stack.PointRepo, svc.EventsManager(), geobusiness.CatchupConfig{
 			BatchSize: 1,
-			Interval:  time.Millisecond,
 		})
-		runCtx, cancelRun := context.WithTimeout(ctx, 20*time.Millisecond)
-		defer cancelRun()
-		require.NoError(t, geobusiness.NewSchedulers(retention, catchup).Run(runCtx))
+		require.NoError(t, retention.RunRetention(ctx))
+		require.NoError(t, catchup.RunCatchup(ctx))
 	})
 }
 

@@ -24,8 +24,6 @@ type RetentionConfig struct {
 	// GeofenceStateStaleDays is the number of days after which a geofence_state row
 	// is considered stale and can be cleaned up. 0 disables cleanup.
 	GeofenceStateStaleDays int
-	// RetentionInterval is how often the retention loop runs. Default 24h.
-	RetentionInterval time.Duration
 }
 
 // Retention defaults.
@@ -35,7 +33,6 @@ const (
 	defaultPartitionMaintenanceMonths = 3
 	defaultRetentionBatchSize         = 10000
 	defaultGeofenceStateStaleDays     = 30
-	defaultRetentionInterval          = 24 * time.Hour
 )
 
 // RetentionBusiness handles data lifecycle management.
@@ -44,8 +41,6 @@ type RetentionBusiness interface {
 	RunRetention(ctx context.Context) error
 	// EnsurePartitions creates future partitions for partitioned tables.
 	EnsurePartitions(ctx context.Context) error
-	// Interval is how often retention runs.
-	Interval() time.Duration
 }
 
 type retentionBusiness struct {
@@ -70,16 +65,8 @@ func NewRetentionBusiness(dbPool pool.Pool, cfg RetentionConfig) RetentionBusine
 	if cfg.GeofenceStateStaleDays <= 0 {
 		cfg.GeofenceStateStaleDays = defaultGeofenceStateStaleDays
 	}
-	if cfg.RetentionInterval <= 0 {
-		cfg.RetentionInterval = defaultRetentionInterval
-	}
 
 	return &retentionBusiness{dbPool: dbPool, cfg: cfg}
-}
-
-// Interval is how often retention runs.
-func (b *retentionBusiness) Interval() time.Duration {
-	return b.cfg.RetentionInterval
 }
 
 // RunRetention deletes expired location points, geo events, and stale mutable state in batches.
