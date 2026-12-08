@@ -45,8 +45,7 @@ func TestRateLimiterHelpers(t *testing.T) {
 			WindowDuration:    time.Second,
 			CleanupInterval:   time.Millisecond,
 		},
-		trustedNets:    parseTrustedProxies([]string{"203.0.113.0/24", "2001:db8::1", "bad-entry"}),
-		cleanupStopped: make(chan struct{}),
+		trustedNets: parseTrustedProxies([]string{"203.0.113.0/24", "2001:db8::1", "bad-entry"}),
 	}
 
 	require.Len(t, rl.trustedNets, 2)
@@ -59,15 +58,10 @@ func TestRateLimiterHelpers(t *testing.T) {
 	require.False(t, rl.allow("198.51.100.10"))
 
 	rl.buckets["stale"] = &bucket{tokens: 1, lastReset: time.Now().Add(-3 * time.Second)}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		rl.cleanupLoop(ctx)
-	}()
-	time.Sleep(5 * time.Millisecond)
-	cancel()
-	<-done
+	rl.lastSweep = time.Time{}
+	rl.mu.Lock()
+	rl.sweepStaleLocked(time.Now())
+	rl.mu.Unlock()
 	_, exists := rl.buckets["stale"]
 	require.False(t, exists)
 
