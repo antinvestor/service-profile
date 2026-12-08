@@ -322,6 +322,19 @@ message GetNearbyAreasResponse {
   repeated NearbyAreaObject data = 1;
 }
 
+// ScheduledJob is one pass Trustage asks the service to run.
+enum ScheduledJob {
+  SCHEDULED_JOB_UNSPECIFIED = 0;
+  SCHEDULED_JOB_RETENTION = 1;
+  SCHEDULED_JOB_CATCHUP = 2;
+}
+
+message RunScheduledJobRequest {
+  ScheduledJob job = 1;
+}
+
+message RunScheduledJobResponse {}
+
 service GeolocationService {
   option (common.v1.service_permissions) = {
     namespace: "service_geolocation"
@@ -334,7 +347,8 @@ service GeolocationService {
       "route_manage",
       "track_view",
       "nearby_view",
-      "area_subjects_view"
+      "area_subjects_view",
+      "scheduler_run"
     ]
     // Permissions that read or write another subject's location data
     // (location_ingest for another subject, track_view, route_view,
@@ -404,7 +418,8 @@ service GeolocationService {
           "route_manage",
           "track_view",
           "nearby_view",
-          "area_subjects_view"
+          "area_subjects_view",
+          "scheduler_run"
         ]
       }
     ]
@@ -509,6 +524,14 @@ service GeolocationService {
   rpc GetNearbyAreas(GetNearbyAreasRequest) returns (GetNearbyAreasResponse) {
     option (common.v1.method_permissions) = {
       permissions: ["area_view"]
+    };
+  }
+
+  // RunScheduledJob runs one retention or catch-up pass. Trustage calls it
+  // on the schedule registered during setup. Only the service role may run it.
+  rpc RunScheduledJob(RunScheduledJobRequest) returns (RunScheduledJobResponse) {
+    option (common.v1.method_permissions) = {
+      permissions: ["scheduler_run"]
     };
   }
 }

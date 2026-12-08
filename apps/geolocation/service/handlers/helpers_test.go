@@ -6,8 +6,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	geolocationv1 "github.com/antinvestor/service-profile/geolocation/v1"
 
 	"connectrpc.com/connect/v2"
 	"github.com/stretchr/testify/require"
@@ -45,8 +48,7 @@ func TestRateLimiterHelpers(t *testing.T) {
 			WindowDuration:    time.Second,
 			CleanupInterval:   time.Millisecond,
 		},
-		trustedNets:    parseTrustedProxies([]string{"203.0.113.0/24", "2001:db8::1", "bad-entry"}),
-		cleanupStopped: make(chan struct{}),
+		trustedNets: parseTrustedProxies([]string{"203.0.113.0/24", "2001:db8::1", "bad-entry"}),
 	}
 
 	require.Len(t, rl.trustedNets, 2)
@@ -59,15 +61,10 @@ func TestRateLimiterHelpers(t *testing.T) {
 	require.False(t, rl.allow("198.51.100.10"))
 
 	rl.buckets["stale"] = &bucket{tokens: 1, lastReset: time.Now().Add(-3 * time.Second)}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		rl.cleanupLoop(ctx)
-	}()
-	time.Sleep(5 * time.Millisecond)
-	cancel()
-	<-done
+	rl.lastSweep = time.Time{}
+	rl.mu.Lock()
+	rl.sweepStaleLocked(time.Now())
+	rl.mu.Unlock()
 	_, exists := rl.buckets["stale"]
 	require.False(t, exists)
 
@@ -154,4 +151,46 @@ func TestCrossSubjectReadPermissionsAreAdminOnly(t *testing.T) {
 			require.NotContains(t, body, "this.related."+role+".includes", "%s must not be granted to %s", perm, role)
 		}
 	}
+}
+
+type stubRetention struct {
+	calls atomic.Int32
+}
+
+func (s *stubRetention) RunRetention(context.Context) error {
+	s.calls.Add(1)
+	return nil
+}
+
+func (s *stubRetention) EnsurePartitions(context.Context) error { return nil }
+
+type stubCatchup struct {
+	calls atomic.Int32
+}
+
+func (s *stubCatchup) RunCatchup(context.Context) error {
+	s.calls.Add(1)
+	return nil
+}
+
+func TestRunScheduledJobRunsOnePass(t *testing.T) {
+	t.Parallel()
+
+	retention := &stubRetention{}
+	catchup := &stubCatchup{}
+	server := (&GeolocationServer{}).WithScheduledJobs(retention, catchup)
+
+	_, err := server.RunScheduledJob(t.Context(), &geolocationv1.RunScheduledJobRequest{
+		Job: geolocationv1.ScheduledJob_SCHEDULED_JOB_RETENTION,
+	})
+	require.NoError(t, err)
+	_, err = server.RunScheduledJob(t.Context(), &geolocationv1.RunScheduledJobRequest{
+		Job: geolocationv1.ScheduledJob_SCHEDULED_JOB_CATCHUP,
+	})
+	require.NoError(t, err)
+	require.Equal(t, int32(1), retention.calls.Load())
+	require.Equal(t, int32(1), catchup.calls.Load())
+
+	_, err = server.RunScheduledJob(t.Context(), &geolocationv1.RunScheduledJobRequest{})
+	require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
 }

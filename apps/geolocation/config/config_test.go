@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/caarlos0/env/v11"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,4 +45,14 @@ func TestDerivedConfigs(t *testing.T) {
 	require.Equal(t, 10, cfg.IngestionBusinessConfig().MaxBatchSize)
 	require.Equal(t, 11, cfg.RetentionBusinessConfig().LocationPointRetentionDays)
 	require.Len(t, cfg.RateLimitConfig().TrustedProxies, 2)
+}
+
+func TestScheduleIntervalsFromEnv(t *testing.T) {
+	t.Setenv("RETENTION_INTERVAL", "12h")
+	t.Setenv("CATCHUP_INTERVAL", "10m")
+
+	cfg, err := env.ParseAs[GeolocationConfig]()
+	require.NoError(t, err)
+	require.Equal(t, 12*time.Hour, cfg.RetentionInterval)
+	require.Equal(t, 10*time.Minute, cfg.CatchupInterval)
 }

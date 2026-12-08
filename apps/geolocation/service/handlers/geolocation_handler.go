@@ -34,6 +34,8 @@ type GeolocationServer struct {
 	proximityBiz business.ProximityBusiness
 	trackBiz     business.TrackBusiness
 	metrics      *observability.Metrics
+	retention    business.RetentionBusiness
+	catchup      business.CatchupBusiness
 }
 
 func NewGeolocationServer(
@@ -57,6 +59,45 @@ func NewGeolocationServer(
 		trackBiz:     trackBiz,
 		metrics:      metrics,
 	}
+}
+
+// WithScheduledJobs installs the passes Trustage runs through RunScheduledJob.
+func (s *GeolocationServer) WithScheduledJobs(
+	retention business.RetentionBusiness,
+	catchup business.CatchupBusiness,
+) *GeolocationServer {
+	s.retention = retention
+	s.catchup = catchup
+	return s
+}
+
+// RunScheduledJob runs one retention or catch-up pass for a Trustage tick.
+// The advisory lock inside each pass makes an overlapping or retried tick a no-op.
+func (s *GeolocationServer) RunScheduledJob(
+	ctx context.Context,
+	req *geolocationv1.RunScheduledJobRequest,
+) (*geolocationv1.RunScheduledJobResponse, error) {
+	if s.retention == nil || s.catchup == nil {
+		return nil, connect.NewError(connect.CodeUnimplemented, "scheduled jobs are not configured")
+	}
+	log := util.Log(ctx).With("job", req.GetJob().String())
+	var err error
+	switch req.GetJob() {
+	case geolocationv1.ScheduledJob_SCHEDULED_JOB_RETENTION:
+		err = s.retention.RunRetention(ctx)
+	case geolocationv1.ScheduledJob_SCHEDULED_JOB_CATCHUP:
+		err = s.catchup.RunCatchup(ctx)
+	case geolocationv1.ScheduledJob_SCHEDULED_JOB_UNSPECIFIED:
+		return nil, connect.NewError(connect.CodeInvalidArgument, "unknown scheduled job")
+	default:
+		return nil, connect.NewError(connect.CodeInvalidArgument, "unknown scheduled job")
+	}
+	if err != nil {
+		log.WithError(err).Error("scheduled job failed")
+		return nil, connect.NewError(connect.CodeInternal, "scheduled job failed").WithCause(err)
+	}
+	log.Info("scheduled job complete")
+	return &geolocationv1.RunScheduledJobResponse{}, nil
 }
 
 func (s *GeolocationServer) HealthCheck(w http.ResponseWriter, r *http.Request) {

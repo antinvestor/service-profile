@@ -27,6 +27,7 @@ import (
 	"github.com/antinvestor/service-profile/apps/geolocation/service/handlers"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/observability"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/repository"
+	"github.com/antinvestor/service-profile/apps/geolocation/service/trustage"
 )
 
 func main() { //nolint:funlen // wiring function
@@ -55,6 +56,10 @@ func main() { //nolint:funlen // wiring function
 	sd := geolocationv1.File_geolocation_v1_geolocation_proto.Services().ByName("GeolocationService")
 	svc.Setup().RegisterFunc(setup.NameMigrate, func(ctx context.Context) error {
 		return repository.Migrate(ctx, dbManager, cfg.GetDatabaseMigrationPath())
+	})
+	// Trustage schedules are setup-only. Runtime never registers them.
+	svc.Setup().RegisterFunc(trustage.StepName, func(ctx context.Context) error {
+		return trustage.Sync(ctx, &cfg, cfg.RetentionInterval, cfg.CatchupInterval, cfg.IsRunSecurely())
 	})
 
 	if frame.ShouldRunSetup(&cfg) {
@@ -110,16 +115,6 @@ func main() { //nolint:funlen // wiring function
 	retentionBiz := business.NewRetentionBusiness(dbPool, cfg.RetentionBusinessConfig())
 	catchupBiz := business.NewCatchupBusiness(pointRepo, evtsMan, business.CatchupConfig{})
 
-	// Start the retention scheduler as a background goroutine.
-	// It runs immediately (including EnsurePartitions) and then every RetentionInterval.
-	retentionCtx, cancelRetention := context.WithCancel(ctx)
-	defer cancelRetention()
-	go retentionBiz.StartScheduler(retentionCtx)
-
-	catchupCtx, cancelCatchup := context.WithCancel(ctx)
-	defer cancelCatchup()
-	go catchupBiz.StartScheduler(catchupCtx)
-
 	// Setup HTTP handler with authentication and rate limiting.
 	sm := svc.SecurityManager()
 
@@ -129,7 +124,7 @@ func main() { //nolint:funlen // wiring function
 	geoServer := handlers.NewGeolocationServer(
 		svc, functionChecker, ingestionBiz, areaBiz, routeBiz, proximityBiz, trackBiz, metrics,
 		cfg.MaxRequestBodyBytes,
-	)
+	).WithScheduledJobs(retentionBiz, catchupBiz)
 
 	// Rate limiter middleware.
 	rl := handlers.NewRateLimitMiddleware(cfg.RateLimitConfig())
@@ -142,7 +137,8 @@ func main() { //nolint:funlen // wiring function
 	mux.Handle("/openapi.yaml", handlers.OpenAPIHandler())
 	mux.Handle("/", rl.Middleware(connectHandler))
 
-	// Register permission manifest and event consumers, then start service.
+	// Runtime: HTTP and event consumers. Schedules are registered only by the
+	// setup job above. Trustage calls RunScheduledJob for each tick.
 	svc.Init(ctx,
 		frame.WithHTTPHandler(mux),
 		frame.WithRegisterEvents(

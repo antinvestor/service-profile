@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"net"
 	"net/http"
 	"strings"
@@ -25,12 +24,11 @@ type RateLimiterConfig struct {
 // rateLimiter implements a simple per-IP token bucket rate limiter.
 // Uses an in-memory map with periodic cleanup of stale entries.
 type rateLimiter struct {
-	mu             sync.Mutex
-	buckets        map[string]*bucket
-	cfg            RateLimiterConfig
-	trustedNets    []*net.IPNet
-	stopCleanup    context.CancelFunc
-	cleanupStopped chan struct{}
+	mu          sync.Mutex
+	buckets     map[string]*bucket
+	cfg         RateLimiterConfig
+	trustedNets []*net.IPNet
+	lastSweep   time.Time
 }
 
 type bucket struct {
@@ -56,7 +54,7 @@ type RateLimitResult struct {
 
 // NewRateLimitMiddleware creates an HTTP middleware that enforces per-IP rate limiting.
 // If cfg is nil or has zero values, sensible defaults are used.
-// Call Stop during graceful shutdown to stop the cleanup goroutine.
+// Stop is a no-op: stale buckets are dropped on the request path.
 func NewRateLimitMiddleware(cfg *RateLimiterConfig) *RateLimitResult {
 	c := RateLimiterConfig{
 		RequestsPerWindow: defaultRequestsPerWindow,
@@ -76,17 +74,11 @@ func NewRateLimitMiddleware(cfg *RateLimiterConfig) *RateLimitResult {
 		c.TrustedProxies = cfg.TrustedProxies
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
 	rl := &rateLimiter{
-		buckets:        make(map[string]*bucket),
-		cfg:            c,
-		trustedNets:    parseTrustedProxies(c.TrustedProxies),
-		stopCleanup:    cancel,
-		cleanupStopped: make(chan struct{}),
+		buckets:     make(map[string]*bucket),
+		cfg:         c,
+		trustedNets: parseTrustedProxies(c.TrustedProxies),
 	}
-
-	// Start background cleanup goroutine.
-	go rl.cleanupLoop(ctx)
 
 	return &RateLimitResult{
 		Middleware: func(next http.Handler) http.Handler {
@@ -102,10 +94,9 @@ func NewRateLimitMiddleware(cfg *RateLimiterConfig) *RateLimitResult {
 				next.ServeHTTP(w, r)
 			})
 		},
-		Stop: func() {
-			rl.stopCleanup()
-			<-rl.cleanupStopped
-		},
+		// Cleanup runs on the request path. Stop remains so shutdown call sites
+		// stay valid; there is no background goroutine to join.
+		Stop: func() {},
 	}
 }
 
@@ -115,6 +106,7 @@ func (rl *rateLimiter) allow(ip string) bool {
 	defer rl.mu.Unlock()
 
 	now := time.Now()
+	rl.sweepStaleLocked(now)
 	b, exists := rl.buckets[ip]
 	if !exists || now.Sub(b.lastReset) >= rl.cfg.WindowDuration {
 		rl.buckets[ip] = &bucket{
@@ -131,26 +123,19 @@ func (rl *rateLimiter) allow(ip string) bool {
 	return true
 }
 
-// cleanupLoop periodically removes stale buckets. Stops when ctx is cancelled.
-func (rl *rateLimiter) cleanupLoop(ctx context.Context) {
-	defer close(rl.cleanupStopped)
-
-	ticker := time.NewTicker(rl.cfg.CleanupInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			rl.mu.Lock()
-			cutoff := time.Now().Add(-2 * rl.cfg.WindowDuration)
-			for ip, b := range rl.buckets {
-				if b.lastReset.Before(cutoff) {
-					delete(rl.buckets, ip)
-				}
-			}
-			rl.mu.Unlock()
+// sweepStaleLocked drops buckets that have been idle for two windows.
+// It runs under rl.mu, at most once per CleanupInterval, from the request
+// path. There is no cleanup goroutine.
+func (rl *rateLimiter) sweepStaleLocked(now time.Time) {
+	interval := rl.cfg.CleanupInterval
+	if interval > 0 && !rl.lastSweep.IsZero() && now.Sub(rl.lastSweep) < interval {
+		return
+	}
+	rl.lastSweep = now
+	cutoff := now.Add(-2 * rl.cfg.WindowDuration)
+	for ip, b := range rl.buckets {
+		if b.lastReset.Before(cutoff) {
+			delete(rl.buckets, ip)
 		}
 	}
 }

@@ -53,6 +53,11 @@ type GeolocationConfig struct {
 	RetentionPartitionMonths   int `envDefault:"3"     env:"RETENTION_PARTITION_MONTHS"`
 	RetentionBatchSize         int `envDefault:"10000" env:"RETENTION_BATCH_SIZE"`
 
+	// How often Trustage fires each schedule. Setup turns these into cron.
+	// Only whole minutes that divide an hour, or whole hours that divide a day.
+	RetentionInterval time.Duration `envDefault:"24h" env:"RETENTION_INTERVAL"`
+	CatchupInterval   time.Duration `envDefault:"5m"  env:"CATCHUP_INTERVAL"`
+
 	// Rate limiting.
 	RateLimitRequestsPerMinute int    `envDefault:"600" env:"RATE_LIMIT_REQUESTS_PER_MINUTE"`
 	RateLimitTrustedProxies    string `envDefault:""    env:"RATE_LIMIT_TRUSTED_PROXIES"`

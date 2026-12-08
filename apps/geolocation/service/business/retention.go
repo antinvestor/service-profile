@@ -24,8 +24,6 @@ type RetentionConfig struct {
 	// GeofenceStateStaleDays is the number of days after which a geofence_state row
 	// is considered stale and can be cleaned up. 0 disables cleanup.
 	GeofenceStateStaleDays int
-	// RetentionInterval is how often the retention loop runs. Default 24h.
-	RetentionInterval time.Duration
 }
 
 // Retention defaults.
@@ -35,7 +33,6 @@ const (
 	defaultPartitionMaintenanceMonths = 3
 	defaultRetentionBatchSize         = 10000
 	defaultGeofenceStateStaleDays     = 30
-	defaultRetentionInterval          = 24 * time.Hour
 )
 
 // RetentionBusiness handles data lifecycle management.
@@ -44,8 +41,6 @@ type RetentionBusiness interface {
 	RunRetention(ctx context.Context) error
 	// EnsurePartitions creates future partitions for partitioned tables.
 	EnsurePartitions(ctx context.Context) error
-	// StartScheduler runs RunRetention periodically. Blocks until ctx is cancelled.
-	StartScheduler(ctx context.Context)
 }
 
 type retentionBusiness struct {
@@ -70,42 +65,18 @@ func NewRetentionBusiness(dbPool pool.Pool, cfg RetentionConfig) RetentionBusine
 	if cfg.GeofenceStateStaleDays <= 0 {
 		cfg.GeofenceStateStaleDays = defaultGeofenceStateStaleDays
 	}
-	if cfg.RetentionInterval <= 0 {
-		cfg.RetentionInterval = defaultRetentionInterval
-	}
 
 	return &retentionBusiness{dbPool: dbPool, cfg: cfg}
 }
 
-// StartScheduler runs RunRetention on a periodic timer. Blocks until ctx is cancelled.
-// Runs retention immediately on first call, then every RetentionInterval.
-func (b *retentionBusiness) StartScheduler(ctx context.Context) {
-	log := util.Log(ctx)
-
-	// Run once immediately at startup.
-	if err := b.RunRetention(ctx); err != nil {
-		log.WithError(err).Error("initial retention run failed")
-	}
-
-	ticker := time.NewTicker(b.cfg.RetentionInterval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			log.Info("retention scheduler stopped")
-			return
-		case <-ticker.C:
-			if err := b.RunRetention(ctx); err != nil {
-				log.WithError(err).Error("scheduled retention run failed")
-			}
-		}
-	}
+// RunRetention deletes expired location points, geo events, and stale mutable state in batches.
+// A run that cannot acquire the scheduler lock is skipped so only one replica works at a time.
+func (b *retentionBusiness) RunRetention(ctx context.Context) error {
+	return runAsSingleRunner(ctx, b.dbPool, RetentionSchedulerLockID, "retention", b.runRetention)
 }
 
-// RunRetention deletes expired location points, geo events, and stale mutable state in batches.
-// Designed to be called periodically via StartScheduler.
-func (b *retentionBusiness) RunRetention(ctx context.Context) error { //nolint:gocognit // sequential retention steps
+// runRetention deletes expired rows and maintains partitions. The caller holds the scheduler lock.
+func (b *retentionBusiness) runRetention(ctx context.Context) error { //nolint:gocognit // sequential retention steps
 	log := util.Log(ctx)
 
 	// Delete expired location points.
