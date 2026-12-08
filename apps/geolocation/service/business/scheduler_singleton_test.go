@@ -7,16 +7,17 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pitabwire/frame/v3/datastore/pool"
 	"github.com/pitabwire/frame/v3/events"
 	"github.com/pitabwire/frame/v3/frametests/definition"
 	"github.com/pitabwire/frame/v3/queue"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/sync/errgroup"
 
+	geolocationv1 "github.com/antinvestor/service-profile/geolocation/v1"
+
 	geobusiness "github.com/antinvestor/service-profile/apps/geolocation/service/business"
+	"github.com/antinvestor/service-profile/apps/geolocation/service/handlers"
 	"github.com/antinvestor/service-profile/apps/geolocation/service/models"
-	"github.com/antinvestor/service-profile/apps/geolocation/service/repository"
 )
 
 type recordingEmitter struct {
@@ -40,191 +41,158 @@ func (e *recordingEmitter) Strict() bool { return false }
 
 func (e *recordingEmitter) SetStrict(bool) {}
 
-// holdSchedulerLock acquires lockID and blocks in the critical section until
-// the returned release func runs. errgroup owns the extra goroutine.
-func holdSchedulerLock(
-	ctx context.Context,
-	dbPool pool.Pool,
-	lockID int64,
-) (func() error, error) {
-	started := make(chan struct{})
-	releaseCh := make(chan struct{})
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error {
-		acquired, err := geobusiness.TryWithAdvisoryLock(groupCtx, dbPool, lockID, func(context.Context) error {
-			close(started)
-			select {
-			case <-releaseCh:
-			case <-groupCtx.Done():
-			}
-			return nil
-		})
-		if err != nil {
-			return err
-		}
-		if !acquired {
-			return errors.New("scheduler lock was not acquired")
-		}
-		return nil
-	})
-
-	select {
-	case <-started:
-		return func() error {
-			close(releaseCh)
-			return group.Wait()
-		}, nil
-	case <-groupCtx.Done():
-		err := group.Wait()
-		if err == nil {
-			err = ctx.Err()
-		}
-		return nil, err
+func retentionStores(stack *businessStack) geobusiness.RetentionStores {
+	return geobusiness.RetentionStores{
+		Points:     stack.PointRepo,
+		Events:     stack.GeoEventRepo,
+		Geofence:   stack.GeofenceStateRepo,
+		Deviations: stack.RouteDeviationStateRepo,
+		Latest:     stack.LatestPositionRepo,
 	}
 }
 
-func (s *BusinessSuite) TestAdvisoryLockReleasesWhenContextIsCancelled() {
+func (s *BusinessSuite) TestConcurrentRetentionMatchesOnePass() {
 	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
 		baseCtx, svc := s.CreateService(t, dep)
 		stack := newBusinessStack(baseCtx, svc)
-		ctx := s.scopedContext(baseCtx, "subject-cancel-lock")
-		dbPool := stack.PointRepo.Pool()
+		ctx := s.scopedContext(baseCtx, "subject-retention")
+		retention := geobusiness.NewRetentionBusiness(retentionStores(stack), geobusiness.RetentionConfig{
+			LocationPointRetentionDays: 1,
+			GeoEventRetentionDays:      1,
+			GeofenceStateStaleDays:     1,
+			RetentionBatchSize:         2,
+		})
 
-		lockCtx, cancel := context.WithCancel(ctx)
-		release, err := holdSchedulerLock(lockCtx, dbPool, geobusiness.CatchupSchedulerLockID)
-		require.NoError(t, err)
-		cancel()
-		require.NoError(t, release())
-
-		acquired, err := geobusiness.TryWithAdvisoryLock(
-			ctx,
-			dbPool,
-			geobusiness.CatchupSchedulerLockID,
-			func(context.Context) error { return nil },
+		server := (&handlers.GeolocationServer{}).WithScheduledJobs(
+			retention,
+			geobusiness.NewCatchupBusiness(stack.PointRepo, &recordingEmitter{}, geobusiness.CatchupConfig{}),
 		)
+		now := time.Now().UTC().Truncate(time.Second)
+		singleFresh := seedRetentionPoints(ctx, t, stack, "single", now)
+		_, err := server.RunScheduledJob(ctx, &geolocationv1.RunScheduledJobRequest{
+			Job: geolocationv1.ScheduledJob_SCHEDULED_JOB_RETENTION,
+		})
 		require.NoError(t, err)
-		require.True(t, acquired, "cancelling the holder must release the advisory lock")
+		assertRetentionResult(ctx, t, stack, "single", singleFresh)
+
+		concurrentFresh := seedRetentionPoints(ctx, t, stack, "concurrent", now)
+		group, groupCtx := errgroup.WithContext(ctx)
+		for range 2 {
+			group.Go(func() error {
+				_, runErr := server.RunScheduledJob(groupCtx, &geolocationv1.RunScheduledJobRequest{
+					Job: geolocationv1.ScheduledJob_SCHEDULED_JOB_RETENTION,
+				})
+				return runErr
+			})
+		}
+		require.NoError(t, group.Wait())
+		assertRetentionResult(ctx, t, stack, "concurrent", concurrentFresh)
 	})
 }
 
-func (s *BusinessSuite) TestConcurrentSchedulerRuns() {
+func (s *BusinessSuite) TestConcurrentCatchupClaimsEachPointOnce() {
 	s.WithTestDependencies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
 		baseCtx, svc := s.CreateService(t, dep)
 		stack := newBusinessStack(baseCtx, svc)
-		ctx := s.scopedContext(baseCtx, "subject-scheduler")
-		dbPool := stack.PointRepo.Pool()
+		ctx := s.scopedContext(baseCtx, "subject-catchup")
 
-		assertOnlyOneSchedulerRun(ctx, t, dbPool)
-		assertLockedSchedulersSkipWork(ctx, t, dbPool, stack.PointRepo)
-	})
-}
+		now := time.Now().UTC().Truncate(time.Second)
+		const points = 8
+		ids := make([]string, 0, points)
+		for i := range points {
+			point := schedulerPoint(ctx, "subject-catchup", now.Add(time.Duration(i)*time.Minute))
+			if i == points-1 {
+				point.ProcessingState = models.LocationPointProcessingStateFailed
+				failedAt := now
+				point.ProcessedAt = &failedAt
+				point.ProcessingError = "earlier failure"
+			}
+			require.NoError(t, stack.PointRepo.Create(ctx, point))
+			ids = append(ids, point.GetID())
+		}
 
-func assertOnlyOneSchedulerRun(ctx context.Context, t *testing.T, dbPool pool.Pool) {
-	t.Helper()
-
-	var ran atomic.Int32
-	started := make(chan struct{})
-	release := make(chan struct{})
-	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error {
-		_, err := geobusiness.TryWithAdvisoryLock(
-			groupCtx,
-			dbPool,
-			geobusiness.RetentionSchedulerLockID,
-			func(context.Context) error {
-				ran.Add(1)
-				close(started)
-				<-release
-				return nil
-			},
+		emitter := &recordingEmitter{}
+		catchup := geobusiness.NewCatchupBusiness(stack.PointRepo, emitter, geobusiness.CatchupConfig{
+			BatchSize: points,
+		})
+		server := (&handlers.GeolocationServer{}).WithScheduledJobs(
+			geobusiness.NewRetentionBusiness(retentionStores(stack), geobusiness.RetentionConfig{
+				LocationPointRetentionDays: 1,
+				GeoEventRetentionDays:      1,
+				GeofenceStateStaleDays:     1,
+				RetentionBatchSize:         10,
+			}),
+			catchup,
 		)
-		return err
+		group, groupCtx := errgroup.WithContext(ctx)
+		for range 2 {
+			group.Go(func() error {
+				_, runErr := server.RunScheduledJob(groupCtx, &geolocationv1.RunScheduledJobRequest{
+					Job: geolocationv1.ScheduledJob_SCHEDULED_JOB_CATCHUP,
+				})
+				return runErr
+			})
+		}
+		require.NoError(t, group.Wait())
+		require.Equal(t, int32(points), emitter.count.Load())
+
+		for _, id := range ids {
+			claimed, err := stack.PointRepo.GetByID(ctx, id)
+			require.NoError(t, err)
+			require.Equal(t, models.LocationPointProcessingStateQueued, claimed.ProcessingState)
+			require.Empty(t, claimed.ProcessingError)
+			require.Nil(t, claimed.ProcessedAt)
+		}
+
+		_, err := server.RunScheduledJob(ctx, &geolocationv1.RunScheduledJobRequest{
+			Job: geolocationv1.ScheduledJob_SCHEDULED_JOB_CATCHUP,
+		})
+		require.NoError(t, err)
+		require.Equal(t, int32(points), emitter.count.Load())
 	})
-	<-started
-
-	acquired, err := geobusiness.TryWithAdvisoryLock(
-		ctx,
-		dbPool,
-		geobusiness.RetentionSchedulerLockID,
-		func(context.Context) error {
-			ran.Add(1)
-			return nil
-		},
-	)
-	require.NoError(t, err)
-	require.False(t, acquired)
-	require.Equal(t, int32(1), ran.Load())
-
-	otherAcquired, err := geobusiness.TryWithAdvisoryLock(
-		ctx,
-		dbPool,
-		geobusiness.CatchupSchedulerLockID,
-		func(context.Context) error { return nil },
-	)
-	require.NoError(t, err)
-	require.True(t, otherAcquired)
-
-	close(release)
-	require.NoError(t, group.Wait())
 }
 
-func assertLockedSchedulersSkipWork(
+func seedRetentionPoints(
 	ctx context.Context,
 	t *testing.T,
-	dbPool pool.Pool,
-	pointRepo repository.LocationPointRepository,
+	stack *businessStack,
+	subject string,
+	now time.Time,
+) string {
+	t.Helper()
+
+	for i := range 5 {
+		old := schedulerPoint(ctx, subject, now.AddDate(0, 0, -10).Add(time.Duration(i)*time.Minute))
+		require.NoError(t, stack.PointRepo.Create(ctx, old))
+	}
+	fresh := schedulerPoint(ctx, subject+"-fresh", now)
+	require.NoError(t, stack.PointRepo.Create(ctx, fresh))
+	return fresh.GetID()
+}
+
+func assertRetentionResult(
+	ctx context.Context,
+	t *testing.T,
+	stack *businessStack,
+	subject string,
+	freshID string,
 ) {
 	t.Helper()
 
-	now := time.Now().UTC().Truncate(time.Second)
-	oldPoint := schedulerPoint(ctx, "subject-old", now.Add(-48*time.Hour))
-	pendingPoint := schedulerPoint(ctx, "subject-pending", now)
-	require.NoError(t, pointRepo.Create(ctx, oldPoint))
-	require.NoError(t, pointRepo.Create(ctx, pendingPoint))
+	kept, err := stack.PointRepo.GetByID(ctx, freshID)
+	require.NoError(t, err)
+	require.Equal(t, subject+"-fresh", kept.SubjectID)
 
-	retention := geobusiness.NewRetentionBusiness(dbPool, geobusiness.RetentionConfig{
-		LocationPointRetentionDays: 1,
-		GeoEventRetentionDays:      1,
-		GeofenceStateStaleDays:     1,
-		RetentionBatchSize:         100,
-		PartitionMaintenanceMonths: 1,
-	})
-	releaseRetention, err := holdSchedulerLock(ctx, dbPool, geobusiness.RetentionSchedulerLockID)
+	track, err := stack.PointRepo.GetTrack(
+		ctx,
+		subject,
+		time.Now().UTC().AddDate(0, 0, -30),
+		time.Now().UTC().Add(time.Hour),
+		20,
+		0,
+	)
 	require.NoError(t, err)
-	require.NoError(t, retention.RunRetention(ctx))
-	kept, err := pointRepo.GetByID(ctx, oldPoint.GetID())
-	require.NoError(t, err)
-	require.Equal(t, oldPoint.GetID(), kept.GetID())
-	require.NoError(t, releaseRetention())
-
-	require.NoError(t, retention.RunRetention(ctx))
-	_, err = pointRepo.GetByID(ctx, oldPoint.GetID())
-	require.Error(t, err)
-	stillPending, err := pointRepo.GetByID(ctx, pendingPoint.GetID())
-	require.NoError(t, err)
-	require.Equal(t, models.LocationPointProcessingStatePending, stillPending.ProcessingState)
-
-	emitter := &recordingEmitter{}
-	catchup := geobusiness.NewCatchupBusiness(pointRepo, emitter, geobusiness.CatchupConfig{
-		BatchSize: 10,
-	})
-	releaseCatchup, err := holdSchedulerLock(ctx, dbPool, geobusiness.CatchupSchedulerLockID)
-	require.NoError(t, err)
-	require.NoError(t, catchup.RunCatchup(ctx))
-	require.Equal(t, int32(0), emitter.count.Load())
-	unchanged, err := pointRepo.GetByID(ctx, pendingPoint.GetID())
-	require.NoError(t, err)
-	require.Equal(t, models.LocationPointProcessingStatePending, unchanged.ProcessingState)
-	require.NoError(t, releaseCatchup())
-
-	require.NoError(t, catchup.RunCatchup(ctx))
-	require.Equal(t, int32(1), emitter.count.Load())
-	claimed, err := pointRepo.GetByID(ctx, pendingPoint.GetID())
-	require.NoError(t, err)
-	require.Equal(t, models.LocationPointProcessingStateQueued, claimed.ProcessingState)
-
-	require.NoError(t, catchup.RunCatchup(ctx))
-	require.Equal(t, int32(1), emitter.count.Load())
+	require.Empty(t, track)
 }
 
 func schedulerPoint(ctx context.Context, subject string, at time.Time) *models.LocationPoint {

@@ -123,6 +123,22 @@ func (r *geoEventRepository) queryEvents(
 	return events, nil
 }
 
+// DeleteOlderThan hard-deletes geo events created before cutoff.
+func (r *geoEventRepository) DeleteOlderThan(
+	ctx context.Context,
+	cutoff time.Time,
+	limit int,
+) (int64, error) {
+	return hardDeleteOlderThan(
+		ctx,
+		r.Pool().DB(ctx, false),
+		&models.GeoEvent{},
+		"true_created_at",
+		cutoff,
+		limit,
+	)
+}
+
 // applyTimeRange adds optional from/to time filters to a GORM query.
 func applyTimeRange(query *gorm.DB, from, to *time.Time) *gorm.DB {
 	if from != nil {

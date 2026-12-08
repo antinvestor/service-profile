@@ -162,8 +162,6 @@ func (s *stubRetention) RunRetention(context.Context) error {
 	return nil
 }
 
-func (s *stubRetention) EnsurePartitions(context.Context) error { return nil }
-
 type stubCatchup struct {
 	calls atomic.Int32
 }

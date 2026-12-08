@@ -72,7 +72,8 @@ func (s *GeolocationServer) WithScheduledJobs(
 }
 
 // RunScheduledJob runs one retention or catch-up pass for a Trustage tick.
-// The advisory lock inside each pass makes an overlapping or retried tick a no-op.
+// Overlapping ticks are safe: retention deletes are idempotent, and catch-up
+// claims each row with a conditional update before doing any work.
 func (s *GeolocationServer) RunScheduledJob(
 	ctx context.Context,
 	req *geolocationv1.RunScheduledJobRequest,

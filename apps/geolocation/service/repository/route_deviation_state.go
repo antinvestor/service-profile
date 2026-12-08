@@ -82,6 +82,22 @@ func (r *routeDeviationStateRepository) GetForUpdate(
 	return &state, nil
 }
 
+// DeleteOlderThan hard-deletes deviation states modified before cutoff.
+func (r *routeDeviationStateRepository) DeleteOlderThan(
+	ctx context.Context,
+	cutoff time.Time,
+	limit int,
+) (int64, error) {
+	return hardDeleteOlderThan(
+		ctx,
+		r.Pool().DB(ctx, false),
+		&models.RouteDeviationState{},
+		"modified_at",
+		cutoff,
+		limit,
+	)
+}
+
 func (r *routeDeviationStateRepository) DeleteByRoute(
 	ctx context.Context,
 	routeID string,

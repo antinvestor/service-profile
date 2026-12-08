@@ -72,6 +72,22 @@ func (r *latestPositionRepository) Get(ctx context.Context, subjectID string) (*
 	return &pos, nil
 }
 
+// DeleteOlderThan hard-deletes latest positions recorded before cutoff.
+func (r *latestPositionRepository) DeleteOlderThan(
+	ctx context.Context,
+	cutoff time.Time,
+	limit int,
+) (int64, error) {
+	return hardDeleteOlderThan(
+		ctx,
+		r.Pool().DB(ctx, false),
+		&models.LatestPosition{},
+		"ts",
+		cutoff,
+		limit,
+	)
+}
+
 func (r *latestPositionRepository) GetNearbySubjects(
 	ctx context.Context,
 	lat, lon, radiusMeters float64,

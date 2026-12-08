@@ -112,7 +112,13 @@ func main() { //nolint:funlen // wiring function
 	routeBiz := business.NewRouteBusiness(
 		evtsMan, routeRepo, routeAssignmentRepo, routeDeviationStateRepo,
 	)
-	retentionBiz := business.NewRetentionBusiness(dbPool, cfg.RetentionBusinessConfig())
+	retentionBiz := business.NewRetentionBusiness(business.RetentionStores{
+		Points:     pointRepo,
+		Events:     geoEventRepo,
+		Geofence:   stateRepo,
+		Deviations: routeDeviationStateRepo,
+		Latest:     latestPosRepo,
+	}, cfg.RetentionBusinessConfig())
 	catchupBiz := business.NewCatchupBusiness(pointRepo, evtsMan, business.CatchupConfig{})
 
 	// Setup HTTP handler with authentication and rate limiting.
