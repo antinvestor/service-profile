@@ -140,7 +140,7 @@ func (s *BusinessSuite) TestLookupsSchedulersAndEdgeCases() {
 			Timestamp: time.Now().UTC().UnixMilli(),
 		}))
 
-		retention := geobusiness.NewRetentionBusiness(stack.PointRepo.Pool(), geobusiness.RetentionConfig{
+		retention := geobusiness.NewRetentionBusiness(retentionStores(stack), geobusiness.RetentionConfig{
 			LocationPointRetentionDays: 1,
 			GeoEventRetentionDays:      1,
 			GeofenceStateStaleDays:     1,

@@ -43,11 +43,9 @@ func NewCatchupBusiness(
 	}
 }
 
+// RunCatchup emits one event for each point this pass claims. A conditional
+// update is the claim, so an overlapping pass skips rows this pass already took.
 func (b *catchupBusiness) RunCatchup(ctx context.Context) error {
-	return runAsSingleRunner(ctx, b.pointRepo.Pool(), CatchupSchedulerLockID, "catchup", b.runCatchup)
-}
-
-func (b *catchupBusiness) runCatchup(ctx context.Context) error {
 	log := util.Log(ctx)
 
 	points, err := b.pointRepo.GetPendingForProcessing(ctx, b.cfg.BatchSize)
@@ -82,8 +80,7 @@ func (b *catchupBusiness) runCatchup(ctx context.Context) error {
 				"point_id", point.GetID(),
 				"subject_id", point.SubjectID,
 			)
-			// Leave the point failed so a later run can claim it again. A
-			// successful claim stays queued until the consumer finishes it.
+			// Leave the point failed so a later run can claim it again.
 			if markErr := b.pointRepo.MarkFailed(ctx, point.GetID(), emitErr); markErr != nil {
 				log.WithError(markErr).Error("catchup: failed to mark point failed",
 					"point_id", point.GetID(),

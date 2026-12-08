@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/pitabwire/frame/v3/datastore/pool"
 	"github.com/pitabwire/util"
+
+	"github.com/antinvestor/service-profile/apps/geolocation/service/repository"
 )
 
 // RetentionConfig holds data retention policy configuration.
@@ -17,7 +18,9 @@ type RetentionConfig struct {
 	// GeoEventRetentionDays is the number of days to retain geo events.
 	// 0 disables retention.
 	GeoEventRetentionDays int
-	// PartitionMaintenanceMonths is how many months ahead to create partitions.
+	// PartitionMaintenanceMonths is accepted from configuration and is not used.
+	// Creating partitions is Postgres DDL, so the retention pass does not do it.
+	// The migration's default partition still accepts rows.
 	PartitionMaintenanceMonths int
 	// RetentionBatchSize is the maximum number of rows to delete per batch.
 	RetentionBatchSize int
@@ -35,21 +38,28 @@ const (
 	defaultGeofenceStateStaleDays     = 30
 )
 
+// RetentionStores are the tables a retention pass deletes from.
+type RetentionStores struct {
+	Points     repository.LocationPointRepository
+	Events     repository.GeoEventRepository
+	Geofence   repository.GeofenceStateRepository
+	Deviations repository.RouteDeviationStateRepository
+	Latest     repository.LatestPositionRepository
+}
+
 // RetentionBusiness handles data lifecycle management.
 type RetentionBusiness interface {
-	// RunRetention deletes expired data and maintains partitions.
+	// RunRetention deletes expired data. Overlapping passes delete the same rows once.
 	RunRetention(ctx context.Context) error
-	// EnsurePartitions creates future partitions for partitioned tables.
-	EnsurePartitions(ctx context.Context) error
 }
 
 type retentionBusiness struct {
-	dbPool pool.Pool
+	stores RetentionStores
 	cfg    RetentionConfig
 }
 
 // NewRetentionBusiness creates a new RetentionBusiness.
-func NewRetentionBusiness(dbPool pool.Pool, cfg RetentionConfig) RetentionBusiness {
+func NewRetentionBusiness(stores RetentionStores, cfg RetentionConfig) RetentionBusiness {
 	if cfg.LocationPointRetentionDays <= 0 {
 		cfg.LocationPointRetentionDays = defaultLocationPointRetentionDays
 	}
@@ -66,146 +76,56 @@ func NewRetentionBusiness(dbPool pool.Pool, cfg RetentionConfig) RetentionBusine
 		cfg.GeofenceStateStaleDays = defaultGeofenceStateStaleDays
 	}
 
-	return &retentionBusiness{dbPool: dbPool, cfg: cfg}
+	return &retentionBusiness{stores: stores, cfg: cfg}
 }
 
 // RunRetention deletes expired location points, geo events, and stale mutable state in batches.
-// A run that cannot acquire the scheduler lock is skipped so only one replica works at a time.
+// Deletes match on the cutoff, so two overlapping passes leave the same rows as one pass.
 func (b *retentionBusiness) RunRetention(ctx context.Context) error {
-	return runAsSingleRunner(ctx, b.dbPool, RetentionSchedulerLockID, "retention", b.runRetention)
-}
-
-// runRetention deletes expired rows and maintains partitions. The caller holds the scheduler lock.
-func (b *retentionBusiness) runRetention(ctx context.Context) error { //nolint:gocognit // sequential retention steps
-	log := util.Log(ctx)
-
-	// Delete expired location points.
 	if b.cfg.LocationPointRetentionDays > 0 {
 		cutoff := time.Now().AddDate(0, 0, -b.cfg.LocationPointRetentionDays)
-		deleted, err := b.deleteExpired(ctx, "location_points", "ingested_at", cutoff)
-		if err != nil {
-			return fmt.Errorf("retain location_points: %w", err)
-		}
-		if deleted > 0 {
-			log.Info("location_points retention complete",
-				"deleted", deleted,
-				"cutoff", cutoff,
-			)
+		if err := b.deleteOlder(ctx, "location_points", cutoff, b.stores.Points.DeleteOlderThan); err != nil {
+			return err
 		}
 	}
 
-	// Delete expired geo events.
 	if b.cfg.GeoEventRetentionDays > 0 {
 		cutoff := time.Now().AddDate(0, 0, -b.cfg.GeoEventRetentionDays)
-		deleted, err := b.deleteExpired(ctx, "geo_events", "true_created_at", cutoff)
-		if err != nil {
-			return fmt.Errorf("retain geo_events: %w", err)
-		}
-		if deleted > 0 {
-			log.Info("geo_events retention complete",
-				"deleted", deleted,
-				"cutoff", cutoff,
-			)
+		if err := b.deleteOlder(ctx, "geo_events", cutoff, b.stores.Events.DeleteOlderThan); err != nil {
+			return err
 		}
 	}
 
-	// Clean up stale mutable state for subjects that stopped reporting.
-	if b.cfg.GeofenceStateStaleDays > 0 { //nolint:nestif // retention cleanup with error handling
+	if b.cfg.GeofenceStateStaleDays > 0 {
 		cutoff := time.Now().AddDate(0, 0, -b.cfg.GeofenceStateStaleDays)
-		deleted, err := b.deleteExpired(ctx, "geofence_states", "modified_at", cutoff)
-		if err != nil {
-			return fmt.Errorf("retain geofence_states: %w", err)
+		if err := b.deleteOlder(ctx, "geofence_states", cutoff, b.stores.Geofence.DeleteOlderThan); err != nil {
+			return err
 		}
-		if deleted > 0 {
-			log.Info("geofence_states retention complete",
-				"deleted", deleted,
-				"cutoff", cutoff,
-			)
+		if err := b.deleteOlder(
+			ctx, "route_deviation_states", cutoff, b.stores.Deviations.DeleteOlderThan,
+		); err != nil {
+			return err
 		}
-
-		deleted, err = b.deleteExpired(ctx, "route_deviation_states", "modified_at", cutoff)
-		if err != nil {
-			return fmt.Errorf("retain route_deviation_states: %w", err)
+		if err := b.deleteOlder(ctx, "latest_positions", cutoff, b.stores.Latest.DeleteOlderThan); err != nil {
+			return err
 		}
-		if deleted > 0 {
-			log.Info("route_deviation_states retention complete",
-				"deleted", deleted,
-				"cutoff", cutoff,
-			)
-		}
-
-		deleted, err = b.deleteExpired(ctx, "latest_positions", "ts", cutoff)
-		if err != nil {
-			return fmt.Errorf("retain latest_positions: %w", err)
-		}
-		if deleted > 0 {
-			log.Info("latest_positions retention complete",
-				"deleted", deleted,
-				"cutoff", cutoff,
-			)
-		}
-	}
-
-	// Maintain partitions.
-	if err := b.EnsurePartitions(ctx); err != nil {
-		return fmt.Errorf("partition maintenance: %w", err)
 	}
 
 	return nil
 }
 
-// EnsurePartitions creates future monthly partitions for location_points.
-// Safe to call repeatedly — uses IF NOT EXISTS.
-func (b *retentionBusiness) EnsurePartitions(ctx context.Context) error {
-	log := util.Log(ctx)
-	db := b.dbPool.DB(ctx, false)
-
-	result := db.Exec(
-		"SELECT create_location_points_partitions($1)",
-		b.cfg.PartitionMaintenanceMonths,
-	)
-	if result.Error != nil {
-		// Non-fatal if the function doesn't exist (table not yet partitioned).
-		log.WithError(result.Error).Warn(
-			"partition maintenance skipped (function may not exist)",
-		)
-		return result.Error //nolint:wrapcheck // already logged with context
-	}
-
-	log.Info("partition maintenance complete",
-		"months_ahead", b.cfg.PartitionMaintenanceMonths,
-	)
-	return nil
-}
-
-// deleteExpired deletes rows older than cutoff in batches.
-// Returns the total number of deleted rows.
-func (b *retentionBusiness) deleteExpired(
+func (b *retentionBusiness) deleteOlder(
 	ctx context.Context,
-	table, column string,
+	table string,
 	cutoff time.Time,
-) (int64, error) {
-	db := b.dbPool.DB(ctx, false)
-	var totalDeleted int64
-
-	for {
-		// Delete in batches to avoid long-running transactions and lock contention.
-		result := db.Exec(
-			fmt.Sprintf(
-				"DELETE FROM %s WHERE ctid IN (SELECT ctid FROM %s WHERE %s < $1 LIMIT $2)",
-				table, table, column,
-			),
-			cutoff, b.cfg.RetentionBatchSize,
-		)
-		if result.Error != nil {
-			return totalDeleted, fmt.Errorf("delete from %s: %w", table, result.Error)
-		}
-
-		totalDeleted += result.RowsAffected
-		if result.RowsAffected < int64(b.cfg.RetentionBatchSize) {
-			break
-		}
+	deleteFn func(context.Context, time.Time, int) (int64, error),
+) error {
+	deleted, err := deleteFn(ctx, cutoff, b.cfg.RetentionBatchSize)
+	if err != nil {
+		return fmt.Errorf("retain %s: %w", table, err)
 	}
-
-	return totalDeleted, nil
+	if deleted > 0 {
+		util.Log(ctx).Info(table+" retention complete", "deleted", deleted, "cutoff", cutoff)
+	}
+	return nil
 }

@@ -21,9 +21,11 @@ type LocationPointRepository interface {
 		limit, offset int,
 	) ([]*models.LocationPoint, error)
 	// GetPendingForProcessing claims up to limit pending or failed points on the
-	// primary, setting processing_state to queued. FOR UPDATE SKIP LOCKED keeps
-	// concurrent claims disjoint. limit must be positive.
+	// primary by a conditional update to queued. A row another caller already
+	// changed is skipped. limit must be positive.
 	GetPendingForProcessing(ctx context.Context, limit int) ([]*models.LocationPoint, error)
+	// DeleteOlderThan hard-deletes points ingested before cutoff, in batches of limit.
+	DeleteOlderThan(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 	// IsProcessed reports whether the point has already been processed.
 	// A missing point returns false.
 	IsProcessed(ctx context.Context, pointID string) (bool, error)
@@ -70,6 +72,8 @@ type GeoEventRepository interface {
 	// HasDwellEventTx is the same check but runs within an existing transaction.
 	// Must be used inside the geofence SELECT FOR UPDATE transaction to prevent duplicate dwell events.
 	HasDwellEventTx(tx *gorm.DB, subjectID, areaID string, from *time.Time) (bool, error)
+	// DeleteOlderThan hard-deletes events created before cutoff, in batches of limit.
+	DeleteOlderThan(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 }
 
 // GeofenceStateRepository manages mutable geofence state.
@@ -86,6 +90,8 @@ type GeofenceStateRepository interface {
 	GetInsideByArea(ctx context.Context, areaID string, limit int) ([]*models.GeofenceState, error)
 	// DeleteByArea removes all geofence state entries for a given area.
 	DeleteByArea(ctx context.Context, areaID string) error
+	// DeleteOlderThan hard-deletes states modified before cutoff, in batches of limit.
+	DeleteOlderThan(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 	// Pool returns the underlying database pool for transaction management.
 	Pool() pool.Pool
 }
@@ -95,6 +101,8 @@ type LatestPositionRepository interface {
 	datastore.BaseRepository[*models.LatestPosition]
 	Upsert(ctx context.Context, pos *models.LatestPosition) error
 	Get(ctx context.Context, subjectID string) (*models.LatestPosition, error)
+	// DeleteOlderThan hard-deletes positions whose timestamp is before cutoff, in batches of limit.
+	DeleteOlderThan(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 	// GetNearbySubjects finds subjects within radiusMeters of the given point.
 	GetNearbySubjects(
 		ctx context.Context,
@@ -144,6 +152,8 @@ type RouteDeviationStateRepository interface {
 	GetForUpdate(tx *gorm.DB, subjectID, routeID string) (*models.RouteDeviationState, error)
 	// DeleteByRoute removes all deviation state entries for a given route.
 	DeleteByRoute(ctx context.Context, routeID string) error
+	// DeleteOlderThan hard-deletes states modified before cutoff, in batches of limit.
+	DeleteOlderThan(ctx context.Context, cutoff time.Time, limit int) (int64, error)
 	// Pool returns the underlying database pool for transaction management.
 	Pool() pool.Pool
 }

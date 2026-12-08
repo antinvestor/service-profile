@@ -122,6 +122,22 @@ func (r *geofenceStateRepository) GetInsideBySubject(
 	return states, nil
 }
 
+// DeleteOlderThan hard-deletes geofence states modified before cutoff.
+func (r *geofenceStateRepository) DeleteOlderThan(
+	ctx context.Context,
+	cutoff time.Time,
+	limit int,
+) (int64, error) {
+	return hardDeleteOlderThan(
+		ctx,
+		r.Pool().DB(ctx, false),
+		&models.GeofenceState{},
+		"modified_at",
+		cutoff,
+		limit,
+	)
+}
+
 func (r *geofenceStateRepository) DeleteByArea(ctx context.Context, areaID string) error {
 	if err := r.Pool().DB(ctx, false).
 		Where("area_id = ?", areaID).

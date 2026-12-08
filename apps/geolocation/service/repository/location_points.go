@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/pitabwire/frame/v3/datastore"
@@ -15,29 +14,12 @@ import (
 	"github.com/antinvestor/service-profile/apps/geolocation/service/models"
 )
 
-// claimPendingSQL claims a batch on the primary. The subquery locks candidate
-// rows with SKIP LOCKED so two callers cannot return the same point. Claimed
-// rows move to queued and are not selected again until processing fails.
-const claimPendingSQL = `
-WITH claimed AS (
-    SELECT id, true_created_at
-    FROM location_points
-    WHERE processing_state IN (?, ?)
-      AND deleted_at IS NULL
-    ORDER BY ingested_at ASC
-    LIMIT ?
-    FOR UPDATE SKIP LOCKED
-)
-UPDATE location_points AS lp
-SET processing_state = ?,
-    processing_error = '',
-    processed_at = NULL,
-    modified_at = NOW()
-FROM claimed
-WHERE lp.id = claimed.id
-  AND lp.true_created_at = claimed.true_created_at
-RETURNING lp.*
-`
+func claimableProcessingStates() []models.LocationPointProcessingState {
+	return []models.LocationPointProcessingState{
+		models.LocationPointProcessingStatePending,
+		models.LocationPointProcessingStateFailed,
+	}
+}
 
 type locationPointRepository struct {
 	datastore.BaseRepository[*models.LocationPoint]
@@ -92,24 +74,70 @@ func (r *locationPointRepository) GetPendingForProcessing(
 		return nil, errors.New("claim pending location points: limit must be positive")
 	}
 
-	var points []*models.LocationPoint
-	// Primary, not the read replica: the claim has to be the write that
-	// other replicas then observe.
-	err := r.Pool().DB(ctx, false).Raw(
-		claimPendingSQL,
-		models.LocationPointProcessingStatePending,
-		models.LocationPointProcessingStateFailed,
-		limit,
-		models.LocationPointProcessingStateQueued,
-	).Scan(&points).Error
+	var candidates []*models.LocationPoint
+	// Primary, so a claim made by another caller is visible to this read.
+	err := r.Pool().DB(ctx, false).
+		Where("processing_state IN ?", claimableProcessingStates()).
+		Order("ingested_at ASC").
+		Limit(limit).
+		Find(&candidates).Error
 	if err != nil {
-		return nil, fmt.Errorf("claim pending location points: %w", err)
+		return nil, fmt.Errorf("list pending location points: %w", err)
 	}
 
-	slices.SortFunc(points, func(left, right *models.LocationPoint) int {
-		return left.IngestedAt.Compare(right.IngestedAt)
-	})
-	return points, nil
+	claimed := make([]*models.LocationPoint, 0, len(candidates))
+	for _, point := range candidates {
+		won, claimErr := r.claimForProcessing(ctx, point.GetID())
+		if claimErr != nil {
+			return nil, claimErr
+		}
+		if !won {
+			continue
+		}
+		point.ProcessingState = models.LocationPointProcessingStateQueued
+		point.ProcessingError = ""
+		point.ProcessedAt = nil
+		claimed = append(claimed, point)
+	}
+	return claimed, nil
+}
+
+// claimForProcessing moves one pending or failed point to queued.
+// won is false when another caller already changed the row.
+func (r *locationPointRepository) claimForProcessing(ctx context.Context, pointID string) (bool, error) {
+	// SkipHooks: BaseModel.BeforeSave mints an id on an empty model, and the
+	// update then matches no row. modified_at is set here because that hook
+	// is what normally writes it.
+	result := r.Pool().DB(ctx, false).
+		Session(&gorm.Session{SkipHooks: true}).
+		Model(&models.LocationPoint{}).
+		Where("id = ? AND processing_state IN ?", pointID, claimableProcessingStates()).
+		Updates(map[string]any{
+			"processing_state": models.LocationPointProcessingStateQueued,
+			"processing_error": "",
+			"processed_at":     nil,
+			"modified_at":      time.Now().UTC(),
+		})
+	if result.Error != nil {
+		return false, fmt.Errorf("claim location point %s: %w", pointID, result.Error)
+	}
+	return result.RowsAffected == 1, nil
+}
+
+// DeleteOlderThan hard-deletes location points ingested before cutoff.
+func (r *locationPointRepository) DeleteOlderThan(
+	ctx context.Context,
+	cutoff time.Time,
+	limit int,
+) (int64, error) {
+	return hardDeleteOlderThan(
+		ctx,
+		r.Pool().DB(ctx, false),
+		&models.LocationPoint{},
+		"ingested_at",
+		cutoff,
+		limit,
+	)
 }
 
 func (r *locationPointRepository) IsProcessed(ctx context.Context, pointID string) (bool, error) {

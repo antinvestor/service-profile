@@ -560,7 +560,7 @@ func (s *BusinessSuite) TestRouteDeviationCatchupRetentionAndValidation() {
 
 		require.NoError(t, stack.CatchupBiz.RunCatchup(ctx))
 
-		retention := geobusiness.NewRetentionBusiness(stack.PointRepo.Pool(), geobusiness.RetentionConfig{
+		retention := geobusiness.NewRetentionBusiness(retentionStores(stack), geobusiness.RetentionConfig{
 			LocationPointRetentionDays: 1,
 			GeoEventRetentionDays:      1,
 			GeofenceStateStaleDays:     1,
