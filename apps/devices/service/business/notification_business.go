@@ -149,7 +149,7 @@ func (n notifyBusiness) getActiveDeviceKey(
 
 	targetKeyID := strings.TrimSpace(keyID)
 	var matchedKeys []*devicev1.KeyObject
-	keyGroups := map[devicev1.KeyType][]*devicev1.KeyObject{}
+	keyGroups := make(map[devicev1.KeyType][]*devicev1.KeyObject)
 
 	for res := range keysCh {
 		if res.IsError() {
