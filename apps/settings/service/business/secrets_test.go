@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	settingsv1 "buf.build/gen/go/antinvestor/settingz/protocolbuffers/go/settings/v1"
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/frametests/definition"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/tenancy"
 	"github.com/pitabwire/util"
 	"github.com/stretchr/testify/require"
@@ -50,8 +52,8 @@ func (ts *SettingsTestSuite) seedPartition(ctx context.Context, svc *frame.Servi
 	ts.SeedServiceAccountPermission(ctx, svc, a.tenantID, a.partitionID, consumerID, authz.PermissionSettingSecretRead)
 	ts.SeedServiceAccountPermission(ctx, svc, a.tenantID, a.partitionID, otherID, authz.PermissionSettingView)
 
-	a.owner = ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, ownerID)
-	a.member = ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, memberID)
+	a.owner = ts.WithLogin(ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, ownerID), time.Second)
+	a.member = ts.WithLogin(ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, memberID), time.Second)
 	a.consumer = ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, consumerID)
 	a.otherSA = ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, otherID)
 	return a
@@ -332,6 +334,90 @@ func (ts *SettingsTestSuite) TestSecret_AccessMatrix() {
 	})
 }
 
+// TestSecret_WritesNeedAFreshLogin: storing, replacing or deleting a secret
+// needs a login from the last five minutes (design §6); non-secret writes do
+// not, a caller without secret permission is still denied, and service
+// accounts are exempt.
+func (ts *SettingsTestSuite) TestSecret_WritesNeedAFreshLogin() {
+	ts.WithTestDependancies(ts.T(), func(t *testing.T, depOpt *definition.DependencyOption) {
+		ctx, svc := ts.CreateService(t, depOpt)
+		nb := ts.NewBusiness(ctx, svc, ts.FreshKeyRing())
+		a := ts.seedPartition(ctx, svc)
+		key := fincraKey("tenant:" + a.tenantID)
+		plainKey := &settingsv1.Setting{Module: "Fincra", Object: "Fincra", ObjectId: "Default", Name: "note"}
+		_, err := nb.Set(a.owner, &settingsv1.SetRequest{Key: key, Value: fincraCredential, Secret: true})
+		require.NoError(t, err)
+		_, err = nb.Set(a.owner, &settingsv1.SetRequest{Key: plainKey, Value: "plain"})
+		require.NoError(t, err)
+
+		ownerClaims := security.ClaimsFromContext(a.owner)
+		ownerCtx := ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, ownerClaims.Subject)
+		owners := map[string]context.Context{
+			"stale login":       ts.WithLogin(ownerCtx, 10*time.Minute),
+			"no login time":     ts.WithLogin(ownerCtx, -1),
+			"no verified token": ownerCtx,
+		}
+		for name, owner := range owners {
+			t.Run(name, func(t *testing.T) {
+				refused := map[string]func() error{
+					"store a new secret": func() error {
+						_, e := nb.Set(owner, &settingsv1.SetRequest{Key: fincraKey("new"), Value: "x", Secret: true})
+						return e
+					},
+					"replace a secret": func() error {
+						_, e := nb.Set(owner, &settingsv1.SetRequest{Key: key, Value: "replaced"})
+						return e
+					},
+					"make a setting secret": func() error {
+						_, e := nb.Set(owner, &settingsv1.SetRequest{Key: plainKey, Value: "y", Secret: true})
+						return e
+					},
+					"delete a secret": func() error {
+						_, e := nb.Delete(owner, &settingsv1.DeleteRequest{Key: key})
+						return e
+					},
+				}
+				for call, do := range refused {
+					t.Run(call, func(t *testing.T) {
+						callErr := do()
+						requireCode(t, callErr, connect.CodeUnauthenticated)
+						var cerr *connect.Error
+						require.ErrorAs(t, callErr, &cerr)
+						require.Equal(t, "fresh login required (max_age=300)", cerr.Message())
+					})
+				}
+
+				// Non-secret writes are unchanged.
+				_, setErr := nb.Set(owner, &settingsv1.SetRequest{Key: plainKey, Value: "plain " + name})
+				require.NoError(t, setErr)
+			})
+		}
+
+		// Nothing refused changed the secret.
+		resolved, err := nb.ResolveSecret(a.consumer, &settingsv1.ResolveSecretRequest{Key: key})
+		require.NoError(t, err)
+		require.JSONEq(t, fincraCredential, resolved.GetData().GetValue())
+		notStored, err := nb.Get(a.owner, &settingsv1.GetRequest{Key: fincraKey("new")})
+		require.NoError(t, err)
+		require.Empty(t, notStored.GetData().GetId(), "a refused secret is not stored")
+
+		// A member with a stale login is denied, not asked to sign in again.
+		memberClaims := security.ClaimsFromContext(a.member)
+		staleMember := ts.WithLogin(ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, memberClaims.Subject), time.Hour)
+		_, err = nb.Set(staleMember, &settingsv1.SetRequest{Key: key, Value: "attacker"})
+		requireCode(t, err, connect.CodePermissionDenied)
+
+		// A service account holding setting_secret_manage needs no login.
+		botID := util.IDString()
+		ts.SeedServiceAccountPermission(ctx, svc, a.tenantID, a.partitionID, botID, authz.PermissionSettingSecretManage)
+		bot := ts.WithServiceAccountToken(ts.WithAuthClaims(ctx, a.tenantID, a.partitionID, botID))
+		_, err = nb.Set(bot, &settingsv1.SetRequest{Key: key, Value: `{"rotated":true}`})
+		require.NoError(t, err)
+		_, err = nb.Delete(bot, &settingsv1.DeleteRequest{Key: key})
+		require.NoError(t, err)
+	})
+}
+
 func auditRows(ctx context.Context, t *testing.T, svc *frame.Service) []map[string]any {
 	t.Helper()
 	var rows []map[string]any
@@ -516,7 +602,7 @@ func (ts *SettingsTestSuite) TestSecret_PartitionsOfOneTenantShareTheDataKey() {
 		ts.SeedTenantRole(ctx, svc, second.tenantID, second.partitionID, ownerID, authz.RoleOwner)
 		ts.SeedServiceAccountPermission(ctx, svc, second.tenantID, second.partitionID, consumerID,
 			authz.PermissionSettingSecretRead)
-		second.owner = ts.WithAuthClaims(ctx, second.tenantID, second.partitionID, ownerID)
+		second.owner = ts.WithLogin(ts.WithAuthClaims(ctx, second.tenantID, second.partitionID, ownerID), time.Second)
 		second.consumer = ts.WithAuthClaims(ctx, second.tenantID, second.partitionID, consumerID)
 
 		setA, err := nb.Set(a.owner, &settingsv1.SetRequest{Key: fincraKey("p"), Value: "in-a", Secret: true})

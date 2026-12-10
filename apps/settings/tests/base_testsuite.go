@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"net/url"
 	"testing"
+	"time"
 
+	"github.com/antinvestor/common/freshlogin"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/config"
 	"github.com/pitabwire/frame/v3/datastore"
@@ -150,6 +152,37 @@ func (bs *SettingsBaseTestSuite) WithAuthClaims(
 	}
 	claims.Subject = profileID
 	return claims.ClaimsToContext(ctx)
+}
+
+// WithLogin records the context's claims as a verified token whose user
+// signed in loginAge ago (auth_time); a negative loginAge leaves auth_time
+// out. Secret writes need a login from the last five minutes.
+func (bs *SettingsBaseTestSuite) WithLogin(ctx context.Context, loginAge time.Duration) context.Context {
+	extra := map[string]any{}
+	if loginAge >= 0 {
+		extra[freshlogin.ClaimAuthTime] = float64(time.Now().Add(-loginAge).Unix())
+	}
+	return bs.withVerified(ctx, extra)
+}
+
+// WithServiceAccountToken records the context's claims as a verified
+// service-account token (service_account_id set, no auth_time).
+func (bs *SettingsBaseTestSuite) WithServiceAccountToken(ctx context.Context) context.Context {
+	return bs.withVerified(ctx, map[string]any{"service_account_id": "sa-" + util.IDString()})
+}
+
+func (bs *SettingsBaseTestSuite) withVerified(ctx context.Context, extra map[string]any) context.Context {
+	claims := security.ClaimsFromContext(ctx)
+	bs.Require().NotNil(claims, "a verified token needs claims on the context")
+	verified := *claims
+	verified.Ext = make(map[string]any, len(claims.Ext)+len(extra))
+	for k, v := range claims.Ext {
+		verified.Ext[k] = v
+	}
+	for k, v := range extra {
+		verified.Ext[k] = v
+	}
+	return security.VerifiedTokenClaimsToContext(ctx, &verified)
 }
 
 // SeedTenantAccess writes a tenancy_access member tuple so the profile can pass

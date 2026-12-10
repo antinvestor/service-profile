@@ -8,6 +8,7 @@ import (
 	commonv1 "buf.build/gen/go/antinvestor/common/protocolbuffers/go/common/v1"
 	settingsv1 "buf.build/gen/go/antinvestor/settingz/protocolbuffers/go/settings/v1"
 	"connectrpc.com/connect/v2"
+	"github.com/antinvestor/common/freshlogin"
 	"github.com/pitabwire/frame/v3/data"
 	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/security/authorizer"
@@ -198,7 +199,7 @@ func (nb *settingsBusiness) Set(
 
 	secret := req.GetSecret() || (sVal != nil && sVal.Secret)
 	if secret {
-		if err = nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
+		if err = nb.requireSecretWrite(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -284,6 +285,18 @@ func (nb *settingsBusiness) writeValue(
 	return nil
 }
 
+// requireSecretWrite allows storing, replacing or deleting a secret: the
+// caller needs setting_secret_manage (else PermissionDenied) and, being a
+// person, a login from the last five minutes (else Unauthenticated "fresh
+// login required", which clients answer by re-authenticating and retrying).
+// Service accounts are exempt from the login check.
+func (nb *settingsBusiness) requireSecretWrite(ctx context.Context) error {
+	if err := nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
+		return err
+	}
+	return freshlogin.Require(ctx, freshlogin.DefaultMaxAge)
+}
+
 func (nb *settingsBusiness) Delete(
 	ctx context.Context,
 	req *settingsv1.DeleteRequest,
@@ -298,7 +311,7 @@ func (nb *settingsBusiness) Delete(
 
 	secret := sVal != nil && sVal.Secret
 	if secret {
-		if err = nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
+		if err = nb.requireSecretWrite(ctx); err != nil {
 			return nil, err
 		}
 	}
