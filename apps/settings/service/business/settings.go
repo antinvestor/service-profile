@@ -5,11 +5,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/antinvestor/common/freshlogin"
-
 	commonv1 "buf.build/gen/go/antinvestor/common/protocolbuffers/go/common/v1"
 	settingsv1 "buf.build/gen/go/antinvestor/settingz/protocolbuffers/go/settings/v1"
 	"connectrpc.com/connect/v2"
+	"github.com/antinvestor/common/freshlogin"
 	"github.com/pitabwire/frame/v3/data"
 	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/security/authorizer"
