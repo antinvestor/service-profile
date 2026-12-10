@@ -11,6 +11,7 @@ import (
 
 	"github.com/antinvestor/service-profile/apps/settings/service/business"
 	"github.com/antinvestor/service-profile/apps/settings/service/repository"
+	"github.com/antinvestor/service-profile/apps/settings/service/secrets"
 	"github.com/antinvestor/service-profile/pkg/errorutil"
 )
 
@@ -19,15 +20,22 @@ type SettingsServer struct {
 	settingsv1connect.UnimplementedSettingsServiceHandler
 }
 
-func NewSettingsServer(ctx context.Context, svc *frame.Service) *SettingsServer {
+func NewSettingsServer(
+	ctx context.Context,
+	svc *frame.Service,
+	ring *secrets.KeyRing,
+	checker business.PermissionChecker,
+) *SettingsServer {
 	workMan := svc.WorkManager()
 	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
 
 	refRepo := repository.NewReferenceRepository(ctx, dbPool, workMan)
 	valRepo := repository.NewSettingValRepository(ctx, dbPool, workMan)
+	auditRepo := repository.NewSettingAuditRepository(ctx, dbPool, workMan)
+	box := secrets.NewBox(ring, repository.NewTenantKeyRepository(ctx, dbPool, workMan))
 
 	return &SettingsServer{
-		settingBusiness: business.NewSettingsBusiness(refRepo, valRepo),
+		settingBusiness: business.NewSettingsBusiness(refRepo, valRepo, auditRepo, box, checker),
 	}
 }
 
@@ -49,6 +57,31 @@ func (s *SettingsServer) Set(
 	req *settingsv1.SetRequest,
 ) (*settingsv1.SetResponse, error) {
 	resp, err := s.settingBusiness.Set(ctx, req)
+	if err != nil {
+		return nil, errorutil.CleanErr(err)
+	}
+	return resp, nil
+}
+
+// Delete removes a setting and its value.
+func (s *SettingsServer) Delete(
+	ctx context.Context,
+	req *settingsv1.DeleteRequest,
+) (*settingsv1.DeleteResponse, error) {
+	resp, err := s.settingBusiness.Delete(ctx, req)
+	if err != nil {
+		return nil, errorutil.CleanErr(err)
+	}
+	return resp, nil
+}
+
+// ResolveSecret returns a setting's plaintext value to a service account
+// holding setting_secret_read.
+func (s *SettingsServer) ResolveSecret(
+	ctx context.Context,
+	req *settingsv1.ResolveSecretRequest,
+) (*settingsv1.ResolveSecretResponse, error) {
+	resp, err := s.settingBusiness.ResolveSecret(ctx, req)
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
 	}
