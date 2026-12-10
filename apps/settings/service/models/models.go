@@ -30,27 +30,76 @@ func (model *SettingRef) ToAPI() *settingsv1.Setting {
 // SettingVal holds the current value of a setting. Its version column is
 // BaseModel.Version, which BaseRepository uses for optimistic locking; do not
 // declare a separate Version field here, as it would shadow that column.
+//
+// A secret value is never stored in Detail: it is sealed with AES-256-GCM
+// under the tenant's data key (TenantKey KeyID) into Nonce and Ciphertext,
+// and Fingerprint identifies it without revealing it.
 type SettingVal struct {
 	data.BaseModel
 	Ref    string `gorm:"type:varchar(50);unique_index"`
 	Detail string `gorm:"type:text"`
+
+	Secret      bool   `gorm:"not null;default:false"`
+	KeyID       string `gorm:"type:varchar(50)"`
+	Nonce       []byte
+	Ciphertext  []byte
+	Fingerprint string `gorm:"type:varchar(32)"`
 }
 
+// ToAPI renders the value for Get, List and Set. A secret's value is never
+// included, only its fingerprint.
 func (model *SettingVal) ToAPI(sRef *SettingRef) *settingsv1.SettingObject {
 	response := settingsv1.SettingObject{
 		Id:      model.ID,
 		Key:     sRef.ToAPI(),
-		Value:   model.Detail,
 		Updated: model.ModifiedAt.String(),
+		Secret:  model.Secret,
+	}
+	if model.Secret {
+		response.Fingerprint = model.Fingerprint
+	} else {
+		response.Value = model.Detail
 	}
 	return &response
 }
 
-// SettingAudit table holds a history of all the setting values overtime.
+// TenantKey holds a tenant's data-encryption key, wrapped by the
+// key-encryption key KEKID. There is one per tenant (Tenant is unique; it
+// mirrors TenantID so the constraint does not depend on the partition the
+// key was first created from).
+type TenantKey struct {
+	data.BaseModel
+
+	Tenant     string `gorm:"type:varchar(50);not null;uniqueIndex:uq_tenant_keys_tenant"`
+	KEKID      string `gorm:"column:kek_id;type:varchar(64);not null;index"`
+	WrappedDEK []byte `gorm:"not null"`
+}
+
+func (TenantKey) TableName() string { return "tenant_keys" }
+
+// Audit actions.
+const (
+	AuditActionCreate        = "create"
+	AuditActionUpdate        = "update"
+	AuditActionDelete        = "delete"
+	AuditActionSecretRead    = "secret_read"
+	AuditActionSecretMigrate = "secret_migrate"
+)
+
+// SettingAudit records every change to a setting and every secret read: who,
+// when, which key, and the old and new fingerprints. It never holds a value.
 type SettingAudit struct {
 	data.BaseModel
 
-	Ref     string `gorm:"type:varchar(50);unique_index"`
-	Detail  string `gorm:"type:text"`
-	Version int
+	Ref            string `gorm:"type:varchar(50);index"`
+	Action         string `gorm:"type:varchar(20);not null"`
+	Actor          string `gorm:"type:varchar(255)"`
+	Module         string `gorm:"type:varchar(255)"`
+	Object         string `gorm:"type:varchar(255)"`
+	ObjectID       string `gorm:"type:varchar(255)"`
+	Language       string `gorm:"type:varchar(255)"`
+	Name           string `gorm:"type:varchar(255)"`
+	Secret         bool   `gorm:"not null;default:false"`
+	OldFingerprint string `gorm:"type:varchar(32)"`
+	NewFingerprint string `gorm:"type:varchar(32)"`
 }

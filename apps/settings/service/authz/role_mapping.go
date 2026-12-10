@@ -8,9 +8,15 @@ const (
 	NamespaceProfileUser   = "profile_user"
 )
 
+// Permissions in the service_setting namespace, as declared by the
+// settings proto (service_permissions).
 const (
-	PermissionSettingsManage = "settings_manage"
-	PermissionSettingsView   = "settings_view"
+	PermissionSettingManage       = "setting_manage"
+	PermissionSettingView         = "setting_view"
+	PermissionSettingSecretManage = "setting_secret_manage"
+	// PermissionSettingSecretRead is bound to no role: tenancy grants it per
+	// service account to the integration that consumes a secret.
+	PermissionSettingSecretRead = "setting_secret_read"
 )
 
 const (
@@ -28,26 +34,27 @@ func GrantedRelation(permission string) string {
 	return "granted_" + permission
 }
 
-// RolePermissions returns the permissions granted by each role.
+// RolePermissions returns the permissions granted by each role, matching the
+// proto role_bindings. No role holds PermissionSettingSecretRead.
 func RolePermissions() map[string][]string {
 	return map[string][]string{
 		RoleOwner: {
-			PermissionSettingsManage, PermissionSettingsView,
+			PermissionSettingManage, PermissionSettingView, PermissionSettingSecretManage,
 		},
 		RoleAdmin: {
-			PermissionSettingsManage, PermissionSettingsView,
+			PermissionSettingManage, PermissionSettingView, PermissionSettingSecretManage,
 		},
 		RoleOperator: {
-			PermissionSettingsView,
+			PermissionSettingView,
 		},
 		RoleViewer: {
-			PermissionSettingsView,
+			PermissionSettingView,
 		},
 		RoleMember: {
-			PermissionSettingsView,
+			PermissionSettingManage, PermissionSettingView,
 		},
 		RoleService: {
-			PermissionSettingsManage, PermissionSettingsView,
+			PermissionSettingManage, PermissionSettingView,
 		},
 	}
 }

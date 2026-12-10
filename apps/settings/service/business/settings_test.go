@@ -37,7 +37,7 @@ func (ts *SettingsTestSuite) getSettingBusiness(
 	refRepo := repository.NewReferenceRepository(ctx, dbPool, workMan)
 	valRepo := repository.NewSettingValRepository(ctx, dbPool, workMan)
 
-	return business.NewSettingsBusiness(refRepo, valRepo), refRepo, valRepo
+	return ts.NewBusiness(ctx, svc, ts.FreshKeyRing()), refRepo, valRepo
 }
 
 // TestNewSettingsBusiness tests the creation of a new settings business.

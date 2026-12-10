@@ -3,69 +3,186 @@ package business
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	commonv1 "buf.build/gen/go/antinvestor/common/protocolbuffers/go/common/v1"
 	settingsv1 "buf.build/gen/go/antinvestor/settingz/protocolbuffers/go/settings/v1"
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3/data"
+	"github.com/pitabwire/frame/v3/security"
+	"github.com/pitabwire/frame/v3/security/authorizer"
 	"github.com/pitabwire/frame/v3/workerpool"
+	"github.com/pitabwire/util"
 
+	"github.com/antinvestor/service-profile/apps/settings/service/authz"
 	"github.com/antinvestor/service-profile/apps/settings/service/models"
 	"github.com/antinvestor/service-profile/apps/settings/service/repository"
+	"github.com/antinvestor/service-profile/apps/settings/service/secrets"
 )
 
 type SettingsBusiness interface {
 	Get(context.Context, *settingsv1.GetRequest) (*settingsv1.GetResponse, error)
 	List(context.Context, *settingsv1.ListRequest) ([]*settingsv1.SettingObject, error)
 	Set(context.Context, *settingsv1.SetRequest) (*settingsv1.SetResponse, error)
+	Delete(context.Context, *settingsv1.DeleteRequest) (*settingsv1.DeleteResponse, error)
+	ResolveSecret(context.Context, *settingsv1.ResolveSecretRequest) (*settingsv1.ResolveSecretResponse, error)
 	Search(
 		ctx context.Context,
 		msg *commonv1.SearchRequest,
 	) (workerpool.JobResultPipe[[]*settingsv1.SettingObject], error)
 }
 
+// PermissionChecker checks a service_setting permission for the caller in
+// ctx (authorizer.FunctionChecker).
+type PermissionChecker interface {
+	Check(ctx context.Context, permission string) error
+}
+
 type settingsBusiness struct {
-	refRepo repository.ReferenceRepository
-	valRepo repository.SettingValRepository
+	refRepo   repository.ReferenceRepository
+	valRepo   repository.SettingValRepository
+	auditRepo repository.SettingAuditRepository
+	box       *secrets.Box
+	checker   PermissionChecker
 }
 
 func NewSettingsBusiness(
 	refRepo repository.ReferenceRepository,
 	valRepo repository.SettingValRepository,
+	auditRepo repository.SettingAuditRepository,
+	box *secrets.Box,
+	checker PermissionChecker,
 ) SettingsBusiness {
 	return &settingsBusiness{
-		refRepo: refRepo,
-		valRepo: valRepo,
+		refRepo:   refRepo,
+		valRepo:   valRepo,
+		auditRepo: auditRepo,
+		box:       box,
+		checker:   checker,
 	}
+}
+
+// require checks permission inline, on top of the interceptor's per-RPC check:
+// whether a setting is secret is only known once it is loaded.
+func (nb *settingsBusiness) require(ctx context.Context, permission string) error {
+	err := nb.checker.Check(ctx, permission)
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, authorizer.ErrPermissionDenied) ||
+		errors.Is(err, authorizer.ErrInvalidSubject) ||
+		errors.Is(err, authorizer.ErrInvalidObject) {
+		return connect.NewError(connect.CodePermissionDenied,
+			fmt.Sprintf("%s is required for secret settings", permission))
+	}
+	return connect.NewError(connect.CodeUnavailable, fmt.Sprintf("check %s: %v", permission, err))
+}
+
+// actor is who the audit trail records: the caller's profile id.
+func actor(ctx context.Context) string {
+	claims := security.ClaimsFromContext(ctx)
+	if claims == nil {
+		return "system"
+	}
+	if id := claims.GetProfileID(); id != "" {
+		return id
+	}
+	return "system"
+}
+
+func fingerprintOf(val *models.SettingVal) string {
+	if val == nil {
+		return ""
+	}
+	if val.Secret {
+		return val.Fingerprint
+	}
+	return secrets.PlainFingerprint(val.Detail)
+}
+
+func (nb *settingsBusiness) audit(
+	ctx context.Context,
+	action string,
+	ref *models.SettingRef,
+	secret bool,
+	oldFingerprint, newFingerprint string,
+) error {
+	entry := &models.SettingAudit{
+		Ref:            ref.GetID(),
+		Action:         action,
+		Actor:          actor(ctx),
+		Module:         ref.Module,
+		Object:         ref.Object,
+		ObjectID:       ref.ObjectID,
+		Language:       ref.Language,
+		Name:           ref.Name,
+		Secret:         secret,
+		OldFingerprint: oldFingerprint,
+		NewFingerprint: newFingerprint,
+	}
+	if err := nb.auditRepo.Create(ctx, entry); err != nil {
+		return fmt.Errorf("write setting audit: %w", err)
+	}
+	return nil
+}
+
+// load finds a setting's reference and its value; either may be nil. Get and
+// Set keep the historical lookup (an empty object id or language matches
+// any); exact demands every field, empty ones included, to match, for
+// Delete and ResolveSecret.
+func (nb *settingsBusiness) load(
+	ctx context.Context,
+	key *settingsv1.Setting,
+	exact bool,
+) (*models.SettingRef, *models.SettingVal, error) {
+	var sRef *models.SettingRef
+	var err error
+	if exact {
+		if key.GetName() == "" || key.GetModule() == "" {
+			return nil, nil, connect.NewError(connect.CodeInvalidArgument,
+				"a setting key needs at least a module and a name")
+		}
+		sRef, err = nb.refRepo.GetExact(ctx, key.GetModule(),
+			key.GetName(), key.GetObject(), key.GetObjectId(), key.GetLang())
+	} else {
+		sRef, err = nb.refRepo.GetByNameAndObjectAndLanguage(ctx, key.GetModule(),
+			key.GetName(), key.GetObject(), key.GetObjectId(), key.GetLang())
+	}
+	if err != nil {
+		if data.ErrorIsNoRows(err) {
+			return nil, nil, nil
+		}
+		return nil, nil, err
+	}
+	vals, err := nb.valRepo.GetByRef(ctx, sRef.GetID())
+	if err != nil && !data.ErrorIsNoRows(err) {
+		return nil, nil, err
+	}
+	if len(vals) == 0 {
+		return sRef, nil, nil
+	}
+	return sRef, vals[0], nil
 }
 
 func (nb *settingsBusiness) Get(
 	ctx context.Context,
 	req *settingsv1.GetRequest,
 ) (*settingsv1.GetResponse, error) {
-	ref := req.GetKey()
-	sRef, err := nb.refRepo.GetByNameAndObjectAndLanguage(ctx, ref.GetModule(),
-		ref.GetName(), ref.GetObject(), ref.GetObjectId(), ref.GetLang())
-	if err != nil && !data.ErrorIsNoRows(err) {
+	sRef, sVal, err := nb.load(ctx, req.GetKey(), false)
+	if err != nil {
 		return nil, err
 	}
-	if sRef != nil {
-		sValList, valErr := nb.valRepo.GetByRef(ctx, sRef.GetID())
-		if valErr != nil {
-			return nil, err
-		}
+	if sVal == nil {
 		return &settingsv1.GetResponse{
-			Data: sValList[0].ToAPI(sRef),
+			Data: &settingsv1.SettingObject{Id: "", Key: req.GetKey(), Value: ""},
 		}, nil
 	}
-	return &settingsv1.GetResponse{
-
-		Data: &settingsv1.SettingObject{
-			Id:    "",
-			Key:   req.GetKey(),
-			Value: "",
-		},
-	}, nil
+	if sVal.Secret {
+		if err = nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
+			return nil, err
+		}
+	}
+	return &settingsv1.GetResponse{Data: sVal.ToAPI(sRef)}, nil
 }
 
 func (nb *settingsBusiness) Set(
@@ -74,13 +191,19 @@ func (nb *settingsBusiness) Set(
 ) (*settingsv1.SetResponse, error) {
 	ref := req.GetKey()
 
-	sRef, err := nb.refRepo.GetByNameAndObjectAndLanguage(ctx, ref.GetModule(),
-		ref.GetName(), ref.GetObject(), ref.GetObjectId(), ref.GetLang())
+	sRef, sVal, err := nb.load(ctx, ref, false)
 	if err != nil {
-		if !data.ErrorIsNoRows(err) {
+		return nil, err
+	}
+
+	secret := req.GetSecret() || (sVal != nil && sVal.Secret)
+	if secret {
+		if err = nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
 			return nil, err
 		}
+	}
 
+	if sRef == nil {
 		sRef = &models.SettingRef{
 			Name:     ref.GetName(),
 			Object:   ref.GetObject(),
@@ -88,37 +211,158 @@ func (nb *settingsBusiness) Set(
 			Language: ref.GetLang(),
 			Module:   ref.GetModule(),
 		}
-		err = nb.refRepo.Create(ctx, sRef)
-		if err != nil {
+		if err = nb.refRepo.Create(ctx, sRef); err != nil {
 			return nil, err
 		}
 	}
 
-	sValList, err := nb.valRepo.GetByRef(ctx, sRef.GetID())
-	if err != nil && !data.ErrorIsNoRows(err) {
+	if sVal == nil {
+		sVal, err = nb.createValue(ctx, sRef, req.GetValue(), secret)
+	} else {
+		err = nb.updateValue(ctx, sVal, sRef, req.GetValue(), secret)
+	}
+	if err != nil {
 		return nil, err
 	}
+	return &settingsv1.SetResponse{Data: sVal.ToAPI(sRef)}, nil
+}
 
-	if len(sValList) == 0 {
-		sVal := &models.SettingVal{Ref: sRef.GetID(), Detail: req.GetValue()}
-		if err = nb.valRepo.Create(ctx, sVal); err != nil {
-			return nil, err
-		}
-		return &settingsv1.SetResponse{Data: sVal.ToAPI(sRef)}, nil
+func (nb *settingsBusiness) createValue(
+	ctx context.Context,
+	sRef *models.SettingRef,
+	value string,
+	secret bool,
+) (*models.SettingVal, error) {
+	sVal := &models.SettingVal{Ref: sRef.GetID()}
+	sVal.GenID(ctx)
+	if err := nb.writeValue(ctx, sVal, sRef, value, secret); err != nil {
+		return nil, err
 	}
+	if err := nb.valRepo.Create(ctx, sVal); err != nil {
+		return nil, err
+	}
+	if err := nb.audit(ctx, models.AuditActionCreate, sRef, secret, "", fingerprintOf(sVal)); err != nil {
+		return nil, err
+	}
+	return sVal, nil
+}
 
-	sVal := sValList[0]
-	sVal.Detail = req.GetValue()
-	if err = nb.valRepo.UpdateDetail(ctx, sVal); err != nil {
+func (nb *settingsBusiness) updateValue(
+	ctx context.Context,
+	sVal *models.SettingVal,
+	sRef *models.SettingRef,
+	value string,
+	secret bool,
+) error {
+	oldFingerprint := fingerprintOf(sVal)
+	if err := nb.writeValue(ctx, sVal, sRef, value, secret); err != nil {
+		return err
+	}
+	if err := nb.valRepo.UpdateDetail(ctx, sVal); err != nil {
 		if errors.Is(err, repository.ErrSettingValVersionConflict) {
-			return nil, connect.NewError(connect.CodeAborted,
+			return connect.NewError(connect.CodeAborted,
 				"setting was modified concurrently, retry with the latest value")
 		}
+		return err
+	}
+	return nb.audit(ctx, models.AuditActionUpdate, sRef, secret, oldFingerprint, fingerprintOf(sVal))
+}
+
+func (nb *settingsBusiness) writeValue(
+	ctx context.Context,
+	sVal *models.SettingVal,
+	sRef *models.SettingRef,
+	value string,
+	secret bool,
+) error {
+	if secret {
+		if err := nb.box.Seal(ctx, sVal, sRef, value); err != nil {
+			return fmt.Errorf("seal secret setting: %w", err)
+		}
+		return nil
+	}
+	sVal.Detail = value
+	return nil
+}
+
+func (nb *settingsBusiness) Delete(
+	ctx context.Context,
+	req *settingsv1.DeleteRequest,
+) (*settingsv1.DeleteResponse, error) {
+	sRef, sVal, err := nb.load(ctx, req.GetKey(), true)
+	if err != nil {
 		return nil, err
 	}
-	return &settingsv1.SetResponse{
-		Data: sVal.ToAPI(sRef),
-	}, nil
+	if sRef == nil {
+		return nil, connect.NewError(connect.CodeNotFound, "setting not found")
+	}
+
+	secret := sVal != nil && sVal.Secret
+	if secret {
+		if err = nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
+			return nil, err
+		}
+	}
+
+	response := &settingsv1.SettingObject{Id: "", Key: sRef.ToAPI()}
+	if sVal != nil {
+		response = sVal.ToAPI(sRef)
+		if err = nb.valRepo.Delete(ctx, sVal.GetID()); err != nil {
+			return nil, err
+		}
+	}
+	if err = nb.refRepo.Delete(ctx, sRef.GetID()); err != nil {
+		return nil, err
+	}
+	if err = nb.audit(ctx, models.AuditActionDelete, sRef, secret, fingerprintOf(sVal), ""); err != nil {
+		return nil, err
+	}
+	return &settingsv1.DeleteResponse{Data: response}, nil
+}
+
+// ResolveSecret returns a setting's plaintext for a service account holding
+// setting_secret_read. The interceptor checks the permission per RPC; it is
+// checked again here so the business layer never decrypts without it. A
+// secret read is audited before the value is returned: if the audit cannot
+// be written, the value is not returned.
+func (nb *settingsBusiness) ResolveSecret(
+	ctx context.Context,
+	req *settingsv1.ResolveSecretRequest,
+) (*settingsv1.ResolveSecretResponse, error) {
+	if err := nb.require(ctx, authz.PermissionSettingSecretRead); err != nil {
+		return nil, err
+	}
+
+	sRef, sVal, err := nb.load(ctx, req.GetKey(), true)
+	if err != nil {
+		return nil, err
+	}
+	if sVal == nil {
+		return nil, connect.NewError(connect.CodeNotFound, "setting not found")
+	}
+
+	value, err := nb.box.Open(ctx, sVal, sRef)
+	if err != nil {
+		util.Log(ctx).WithError(err).WithField("setting_id", sVal.GetID()).Error("could not open secret setting")
+		return nil, connect.NewError(connect.CodeInternal, "secret setting could not be decrypted")
+	}
+
+	if sVal.Secret {
+		if err = nb.audit(
+			ctx,
+			models.AuditActionSecretRead,
+			sRef,
+			true,
+			sVal.Fingerprint,
+			sVal.Fingerprint,
+		); err != nil {
+			return nil, err
+		}
+	}
+
+	data := sVal.ToAPI(sRef)
+	data.Value = value
+	return &settingsv1.ResolveSecretResponse{Data: data}, nil
 }
 
 func (nb *settingsBusiness) List(
@@ -147,14 +391,41 @@ func (nb *settingsBusiness) List(
 		}
 	}
 
+	// Secret settings are listed (metadata and fingerprint only) to holders
+	// of setting_secret_manage, and left out for everyone else.
+	showSecrets, err := nb.mayListSecrets(ctx, sValList)
+	if err != nil {
+		return nil, err
+	}
 	for _, val := range sValList {
 		sRef, ok := sRefMap[val.Ref]
-		if ok {
-			results = append(results, val.ToAPI(sRef))
+		if !ok || (val.Secret && !showSecrets) {
+			continue
 		}
+		results = append(results, val.ToAPI(sRef))
 	}
 
 	return results, nil
+}
+
+// mayListSecrets reports whether the caller may see the secret settings
+// among vals; the permission is only checked when there is one.
+func (nb *settingsBusiness) mayListSecrets(ctx context.Context, vals []*models.SettingVal) (bool, error) {
+	hasSecret := false
+	for _, val := range vals {
+		hasSecret = hasSecret || val.Secret
+	}
+	if !hasSecret {
+		return false, nil
+	}
+	err := nb.require(ctx, authz.PermissionSettingSecretManage)
+	if err == nil {
+		return true, nil
+	}
+	if connect.CodeOf(err) == connect.CodePermissionDenied {
+		return false, nil
+	}
+	return false, err
 }
 
 func (nb *settingsBusiness) Search(

@@ -2,6 +2,8 @@ package tests
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"testing"
@@ -14,13 +16,15 @@ import (
 	"github.com/pitabwire/frame/v3/frametests/deps/testpostgres"
 	"github.com/pitabwire/frame/v3/frametests/rlstest"
 	"github.com/pitabwire/frame/v3/security"
+	"github.com/pitabwire/frame/v3/security/authorizer"
 	"github.com/pitabwire/util"
 	"github.com/stretchr/testify/require"
 
 	aconfig "github.com/antinvestor/service-profile/apps/settings/config"
 	"github.com/antinvestor/service-profile/apps/settings/service/authz"
-	"github.com/antinvestor/service-profile/apps/settings/service/events"
+	"github.com/antinvestor/service-profile/apps/settings/service/business"
 	"github.com/antinvestor/service-profile/apps/settings/service/repository"
+	"github.com/antinvestor/service-profile/apps/settings/service/secrets"
 	"github.com/antinvestor/service-profile/apps/settings/tests/testketo"
 	"github.com/antinvestor/service-profile/internal/rlsadmin"
 )
@@ -116,13 +120,7 @@ func (bs *SettingsBaseTestSuite) CreateService(
 		frametests.WithNoopDriver())
 	t.Cleanup(func() { svc.Stop(ctx) })
 
-	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
-
-	auditRepo := repository.NewSettingAuditRepository(ctx, dbPool, svc.WorkManager())
-
-	eventList := frame.WithRegisterEvents(events.NewSettingsAuditor(auditRepo))
-
-	svc.Init(ctx, eventList)
+	svc.Init(ctx)
 
 	err = repository.Migrate(ctx, svc.DatastoreManager(), "../../migrations/0001")
 	require.NoError(t, err)
@@ -195,6 +193,69 @@ func (bs *SettingsBaseTestSuite) SeedTenantRole(
 
 	err := auth.WriteTuples(ctx, tuples)
 	bs.Require().NoError(err, "failed to seed tenant role")
+}
+
+// FreshKeyRing returns a ring with one fresh random active KEK.
+func (bs *SettingsBaseTestSuite) FreshKeyRing() *secrets.KeyRing {
+	return bs.KeyRingFor("k1", RandomKEK(bs.T()), "")
+}
+
+// KeyRingFor builds a ring from configuration-shaped values.
+func (bs *SettingsBaseTestSuite) KeyRingFor(activeID, active, previous string) *secrets.KeyRing {
+	ring, err := secrets.ParseKeyRing(activeID, active, previous)
+	bs.Require().NoError(err)
+	return ring
+}
+
+// RandomKEK returns the base64 of 32 random bytes.
+func RandomKEK(t *testing.T) string {
+	t.Helper()
+	key := make([]byte, secrets.KeySize)
+	_, err := rand.Read(key)
+	require.NoError(t, err)
+	return base64.StdEncoding.EncodeToString(key)
+}
+
+// NewBox returns a Box over ring and the service's tenant_keys table.
+func (bs *SettingsBaseTestSuite) NewBox(ctx context.Context, svc *frame.Service, ring *secrets.KeyRing) *secrets.Box {
+	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+	return secrets.NewBox(ring, repository.NewTenantKeyRepository(ctx, dbPool, svc.WorkManager()))
+}
+
+// NewBusiness wires the settings business as the runtime does: real
+// repositories, the envelope Box over ring and a Keto-backed checker.
+func (bs *SettingsBaseTestSuite) NewBusiness(
+	ctx context.Context,
+	svc *frame.Service,
+	ring *secrets.KeyRing,
+) business.SettingsBusiness {
+	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+	workMan := svc.WorkManager()
+	checker := authorizer.NewFunctionChecker(svc.SecurityManager().GetAuthorizer(ctx), authz.NamespaceSetting)
+	return business.NewSettingsBusiness(
+		repository.NewReferenceRepository(ctx, dbPool, workMan),
+		repository.NewSettingValRepository(ctx, dbPool, workMan),
+		repository.NewSettingAuditRepository(ctx, dbPool, workMan),
+		bs.NewBox(ctx, svc, ring),
+		checker,
+	)
+}
+
+// SeedServiceAccountPermission grants one service_setting permission to a
+// service account profile directly (the granted_* tuple tenancy writes from
+// a service-account policy).
+func (bs *SettingsBaseTestSuite) SeedServiceAccountPermission(
+	ctx context.Context,
+	svc *frame.Service,
+	tenantID, partitionID, profileID, permission string,
+) {
+	auth := svc.SecurityManager().GetAuthorizer(ctx)
+	err := auth.WriteTuple(ctx, security.RelationTuple{
+		Object:   security.ObjectRef{Namespace: authz.NamespaceSetting, ID: tenantID + "/" + partitionID},
+		Relation: authz.GrantedRelation(permission),
+		Subject:  security.SubjectRef{Namespace: authz.NamespaceProfileUser, ID: profileID},
+	})
+	bs.Require().NoError(err, "failed to seed service account permission")
 }
 
 func (bs *SettingsBaseTestSuite) TearDownSuite() {
