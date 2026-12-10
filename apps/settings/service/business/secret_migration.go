@@ -84,12 +84,6 @@ func (m *SecretMigrator) Run(ctx context.Context) (SecretMigrationResult, error)
 	log := util.Log(ctx).WithField("step", "secrets")
 	result := SecretMigrationResult{}
 
-	rewrapped, err := m.box.RewrapAll(ctx, rewrapBatch)
-	result.KeysRewrapped = rewrapped
-	if err != nil {
-		return result, err
-	}
-
 	for _, key := range m.keys {
 		refs, listErr := m.refRepo.ListByObject(ctx, key.Module, key.Object, key.ObjectID)
 		if listErr != nil {
@@ -104,6 +98,14 @@ func (m *SecretMigrator) Run(ctx context.Context) (SecretMigrationResult, error)
 			log.WithField("module", key.Module).WithField("sealed", sealed).
 				Info("sealed plaintext credential settings")
 		}
+	}
+
+	// Sealing goes first, so a key problem in rewrapping never holds back
+	// taking credentials out of plaintext.
+	rewrapped, err := m.box.RewrapAll(ctx, rewrapBatch)
+	result.KeysRewrapped = rewrapped
+	if err != nil {
+		return result, err
 	}
 
 	log.WithField("sealed", result.Sealed).WithField("rewrapped_keys", result.KeysRewrapped).
@@ -130,10 +132,13 @@ func (m *SecretMigrator) sealRefs(ctx context.Context, refs []*models.SettingRef
 	sealed := 0
 	for _, val := range vals {
 		ref := byID[val.Ref]
-		oldFingerprint := secrets.PlainFingerprint(val.Detail)
 		if err = m.box.Seal(ctx, val, ref, val.Detail); err != nil {
 			return sealed, fmt.Errorf("seal setting %s: %w", val.GetID(), err)
 		}
+		// The value is unchanged, so its old fingerprint is the new keyed
+		// one: an unkeyed hash of a credential would let audit readers
+		// confirm guesses.
+		oldFingerprint := val.Fingerprint
 		entry := &models.SettingAudit{
 			Ref:            ref.GetID(),
 			Action:         models.AuditActionSecretMigrate,

@@ -19,6 +19,19 @@ type SettingValRepository interface {
 	// columns) under optimistic locking and bumps the version. It returns
 	// ErrSettingValVersionConflict when the row changed since val was read.
 	UpdateDetail(ctx context.Context, val *models.SettingVal) error
+	// CreateAudited inserts val and its audit row in one transaction.
+	CreateAudited(ctx context.Context, val *models.SettingVal, audit *models.SettingAudit) error
+	// UpdateAudited writes val's value as UpdateDetail does, and its audit
+	// row, in one transaction.
+	UpdateAudited(ctx context.Context, val *models.SettingVal, audit *models.SettingAudit) error
+	// DeleteAudited deletes val (when not nil), its reference and writes the
+	// audit row in one transaction.
+	DeleteAudited(
+		ctx context.Context,
+		val *models.SettingVal,
+		ref *models.SettingRef,
+		audit *models.SettingAudit,
+	) error
 	// ListPlaintextByRefs returns the values of refs that are not secret yet.
 	ListPlaintextByRefs(ctx context.Context, refs ...string) ([]*models.SettingVal, error)
 	// SealInPlace stores val, just sealed as a secret, and its audit row in
@@ -112,4 +125,56 @@ func (repo *settingValRepository) SealInPlace(
 		return false, err
 	}
 	return updated, nil
+}
+
+func (repo *settingValRepository) CreateAudited(
+	ctx context.Context,
+	val *models.SettingVal,
+	audit *models.SettingAudit,
+) error {
+	return repo.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(val).Error; err != nil {
+			return err
+		}
+		return tx.Create(audit).Error
+	})
+}
+
+func (repo *settingValRepository) UpdateAudited(
+	ctx context.Context,
+	val *models.SettingVal,
+	audit *models.SettingAudit,
+) error {
+	return repo.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(val).
+			Where("id = ? AND version = ?", val.GetID(), val.GetVersion()).
+			Select(valueColumns()).
+			Updates(val)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return ErrSettingValVersionConflict
+		}
+		return tx.Create(audit).Error
+	})
+}
+
+func (repo *settingValRepository) DeleteAudited(
+	ctx context.Context,
+	val *models.SettingVal,
+	ref *models.SettingRef,
+	audit *models.SettingAudit,
+) error {
+	return repo.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		if val != nil {
+			if err := tx.Where("id = ?", val.GetID()).Delete(&models.SettingVal{}).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Where("id = ?", ref.GetID()).Delete(&models.SettingRef{}).Error; err != nil {
+			return err
+		}
+		return tx.Create(audit).Error
+	})
 }

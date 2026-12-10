@@ -100,7 +100,7 @@ func (repo *referenceRepository) GetByNameAndObjectAndLanguage(
 		refQuery = refQuery.Where(" language = ?", language)
 	}
 
-	err := refQuery.First(&settingRef).Error
+	err := refQuery.Order("id").First(&settingRef).Error
 	if err != nil {
 		return nil, err
 	}

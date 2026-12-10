@@ -448,9 +448,9 @@ func (ts *SettingsTestSuite) TestSecretMigration_SealsKnownCredentialsIdempotent
 			require.Equal(t, models.AuditActionSecretMigrate, row["action"])
 			require.Equal(t, business.SecretMigrationActor, row["actor"])
 			require.Equal(t, true, row["secret"])
-			require.NotEmpty(t, row["old_fingerprint"])
 			require.NotEmpty(t, row["new_fingerprint"])
-			require.NotEqual(t, row["old_fingerprint"], row["new_fingerprint"])
+			require.Equal(t, row["new_fingerprint"], row["old_fingerprint"],
+				"the value is unchanged; no unkeyed hash of a credential is stored")
 		}
 
 		for key, p := range legacy {
@@ -497,5 +497,89 @@ func (ts *SettingsTestSuite) TestGet_ReferenceWithoutValue() {
 		require.NoError(t, err)
 		require.Empty(t, resp.GetData().GetId())
 		require.Empty(t, resp.GetData().GetValue())
+	})
+}
+
+// TestSecret_PartitionsOfOneTenantShareTheDataKey: a tenant has one data key
+// for all its partitions (reached through a tenant-wide scope despite RLS
+// being per partition), while each partition still sees only its own rows.
+func (ts *SettingsTestSuite) TestSecret_PartitionsOfOneTenantShareTheDataKey() {
+	ts.WithTestDependancies(ts.T(), func(t *testing.T, depOpt *definition.DependencyOption) {
+		ctx, svc := ts.CreateService(t, depOpt)
+		nb := ts.NewBusiness(ctx, svc, ts.FreshKeyRing())
+		a := ts.seedPartition(ctx, svc)
+
+		// A second partition of the same tenant, with its own owner and consumer.
+		second := partitionActors{tenantID: a.tenantID, partitionID: util.IDString()}
+		ownerID, consumerID := util.IDString(), util.IDString()
+		ts.SeedTenantAccess(ctx, svc, second.tenantID, second.partitionID, ownerID)
+		ts.SeedTenantRole(ctx, svc, second.tenantID, second.partitionID, ownerID, authz.RoleOwner)
+		ts.SeedServiceAccountPermission(ctx, svc, second.tenantID, second.partitionID, consumerID,
+			authz.PermissionSettingSecretRead)
+		second.owner = ts.WithAuthClaims(ctx, second.tenantID, second.partitionID, ownerID)
+		second.consumer = ts.WithAuthClaims(ctx, second.tenantID, second.partitionID, consumerID)
+
+		setA, err := nb.Set(a.owner, &settingsv1.SetRequest{Key: fincraKey("p"), Value: "in-a", Secret: true})
+		require.NoError(t, err)
+		setB, err := nb.Set(second.owner, &settingsv1.SetRequest{Key: fincraKey("p"), Value: "in-b", Secret: true})
+		require.NoError(t, err, "the second partition reuses the tenant's data key")
+
+		valA, err := ts.valRepo(ctx, svc).GetByID(a.owner, setA.GetData().GetId())
+		require.NoError(t, err)
+		valB, err := ts.valRepo(ctx, svc).GetByID(second.owner, setB.GetData().GetId())
+		require.NoError(t, err)
+		require.Equal(t, valA.KeyID, valB.KeyID, "one data key per tenant")
+
+		var keys int64
+		dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+		require.NoError(t, dbPool.DB(tenancy.WithFrameworkMigration(ctx), true).Table("tenant_keys").
+			Where("tenant = ?", a.tenantID).Count(&keys).Error)
+		require.Equal(t, int64(1), keys)
+
+		for _, tc := range []struct {
+			who  context.Context
+			want string
+		}{{a.consumer, "in-a"}, {second.consumer, "in-b"}} {
+			got, resolveErr := nb.ResolveSecret(tc.who, &settingsv1.ResolveSecretRequest{Key: fincraKey("p")})
+			require.NoError(t, resolveErr)
+			require.Equal(t, tc.want, got.GetData().GetValue(), "each partition resolves its own row")
+		}
+		_, err = ts.valRepo(ctx, svc).GetByID(second.owner, setA.GetData().GetId())
+		require.Error(t, err, "RLS still hides another partition's row")
+	})
+}
+
+// TestAudit_FailedAuditLeavesNoChange: the value write and its audit row are
+// one transaction, so a change whose audit cannot be written is not stored.
+func (ts *SettingsTestSuite) TestAudit_FailedAuditLeavesNoChange() {
+	ts.WithTestDependancies(ts.T(), func(t *testing.T, depOpt *definition.DependencyOption) {
+		ctx, svc := ts.CreateService(t, depOpt)
+		nb := ts.NewBusiness(ctx, svc, ts.FreshKeyRing())
+		tenantID, partitionID := util.IDString(), util.IDString()
+		key := &settingsv1.Setting{Module: "Listings", Name: "audit.atomic"}
+
+		// An actor longer than the audit column makes the audit insert fail.
+		tooLong := ts.WithAuthClaims(ctx, tenantID, partitionID, strings.Repeat("x", 300))
+		_, err := nb.Set(tooLong, &settingsv1.SetRequest{Key: key, Value: "v1"})
+		require.Error(t, err)
+
+		caller := ts.WithAuthClaims(ctx, tenantID, partitionID, util.IDString())
+		got, err := nb.Get(caller, &settingsv1.GetRequest{Key: key})
+		require.NoError(t, err)
+		require.Empty(t, got.GetData().GetId(), "the unaudited value was rolled back")
+
+		_, err = nb.Set(caller, &settingsv1.SetRequest{Key: key, Value: "v1"})
+		require.NoError(t, err)
+		_, err = nb.Set(tooLong, &settingsv1.SetRequest{Key: key, Value: "v2"})
+		require.Error(t, err)
+		got, err = nb.Get(caller, &settingsv1.GetRequest{Key: key})
+		require.NoError(t, err)
+		require.Equal(t, "v1", got.GetData().GetValue(), "the unaudited update was rolled back")
+
+		_, err = nb.Delete(tooLong, &settingsv1.DeleteRequest{Key: key})
+		require.Error(t, err)
+		got, err = nb.Get(caller, &settingsv1.GetRequest{Key: key})
+		require.NoError(t, err)
+		require.Equal(t, "v1", got.GetData().GetValue(), "the unaudited delete was rolled back")
 	})
 }

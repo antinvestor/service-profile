@@ -78,7 +78,8 @@ func (nb *settingsBusiness) require(ctx context.Context, permission string) erro
 	return connect.NewError(connect.CodeUnavailable, fmt.Sprintf("check %s: %v", permission, err))
 }
 
-// actor is who the audit trail records: the caller's profile id.
+// actor is who the audit trail records: the caller's profile id, else its
+// token subject; "system" only for work without any caller.
 func actor(ctx context.Context) string {
 	claims := security.ClaimsFromContext(ctx)
 	if claims == nil {
@@ -86,6 +87,9 @@ func actor(ctx context.Context) string {
 	}
 	if id := claims.GetProfileID(); id != "" {
 		return id
+	}
+	if claims.Subject != "" {
+		return claims.Subject
 	}
 	return "system"
 }
@@ -100,14 +104,14 @@ func fingerprintOf(val *models.SettingVal) string {
 	return secrets.PlainFingerprint(val.Detail)
 }
 
-func (nb *settingsBusiness) audit(
+func auditEntry(
 	ctx context.Context,
 	action string,
 	ref *models.SettingRef,
 	secret bool,
 	oldFingerprint, newFingerprint string,
-) error {
-	entry := &models.SettingAudit{
+) *models.SettingAudit {
+	return &models.SettingAudit{
 		Ref:            ref.GetID(),
 		Action:         action,
 		Actor:          actor(ctx),
@@ -120,10 +124,6 @@ func (nb *settingsBusiness) audit(
 		OldFingerprint: oldFingerprint,
 		NewFingerprint: newFingerprint,
 	}
-	if err := nb.auditRepo.Create(ctx, entry); err != nil {
-		return fmt.Errorf("write setting audit: %w", err)
-	}
-	return nil
 }
 
 // load finds a setting's reference and its value; either may be nil. Get and
@@ -238,11 +238,9 @@ func (nb *settingsBusiness) createValue(
 	if err := nb.writeValue(ctx, sVal, sRef, value, secret); err != nil {
 		return nil, err
 	}
-	if err := nb.valRepo.Create(ctx, sVal); err != nil {
-		return nil, err
-	}
-	if err := nb.audit(ctx, models.AuditActionCreate, sRef, secret, "", fingerprintOf(sVal)); err != nil {
-		return nil, err
+	entry := auditEntry(ctx, models.AuditActionCreate, sRef, secret, "", fingerprintOf(sVal))
+	if err := nb.valRepo.CreateAudited(ctx, sVal, entry); err != nil {
+		return nil, fmt.Errorf("create setting value: %w", err)
 	}
 	return sVal, nil
 }
@@ -258,14 +256,15 @@ func (nb *settingsBusiness) updateValue(
 	if err := nb.writeValue(ctx, sVal, sRef, value, secret); err != nil {
 		return err
 	}
-	if err := nb.valRepo.UpdateDetail(ctx, sVal); err != nil {
+	entry := auditEntry(ctx, models.AuditActionUpdate, sRef, secret, oldFingerprint, fingerprintOf(sVal))
+	if err := nb.valRepo.UpdateAudited(ctx, sVal, entry); err != nil {
 		if errors.Is(err, repository.ErrSettingValVersionConflict) {
 			return connect.NewError(connect.CodeAborted,
 				"setting was modified concurrently, retry with the latest value")
 		}
-		return err
+		return fmt.Errorf("update setting value: %w", err)
 	}
-	return nb.audit(ctx, models.AuditActionUpdate, sRef, secret, oldFingerprint, fingerprintOf(sVal))
+	return nil
 }
 
 func (nb *settingsBusiness) writeValue(
@@ -307,15 +306,10 @@ func (nb *settingsBusiness) Delete(
 	response := &settingsv1.SettingObject{Id: "", Key: sRef.ToAPI()}
 	if sVal != nil {
 		response = sVal.ToAPI(sRef)
-		if err = nb.valRepo.Delete(ctx, sVal.GetID()); err != nil {
-			return nil, err
-		}
 	}
-	if err = nb.refRepo.Delete(ctx, sRef.GetID()); err != nil {
-		return nil, err
-	}
-	if err = nb.audit(ctx, models.AuditActionDelete, sRef, secret, fingerprintOf(sVal), ""); err != nil {
-		return nil, err
+	entry := auditEntry(ctx, models.AuditActionDelete, sRef, secret, fingerprintOf(sVal), "")
+	if err = nb.valRepo.DeleteAudited(ctx, sVal, sRef, entry); err != nil {
+		return nil, fmt.Errorf("delete setting: %w", err)
 	}
 	return &settingsv1.DeleteResponse{Data: response}, nil
 }
@@ -348,21 +342,15 @@ func (nb *settingsBusiness) ResolveSecret(
 	}
 
 	if sVal.Secret {
-		if err = nb.audit(
-			ctx,
-			models.AuditActionSecretRead,
-			sRef,
-			true,
-			sVal.Fingerprint,
-			sVal.Fingerprint,
-		); err != nil {
-			return nil, err
+		entry := auditEntry(ctx, models.AuditActionSecretRead, sRef, true, sVal.Fingerprint, sVal.Fingerprint)
+		if err = nb.auditRepo.Create(ctx, entry); err != nil {
+			return nil, fmt.Errorf("write setting audit: %w", err)
 		}
 	}
 
-	data := sVal.ToAPI(sRef)
-	data.Value = value
-	return &settingsv1.ResolveSecretResponse{Data: data}, nil
+	resolved := sVal.ToAPI(sRef)
+	resolved.Value = value
+	return &settingsv1.ResolveSecretResponse{Data: resolved}, nil
 }
 
 func (nb *settingsBusiness) List(
