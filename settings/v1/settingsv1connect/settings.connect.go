@@ -47,6 +47,11 @@ const (
 	SettingsServiceSearchProcedure = "/settings.v1.SettingsService/Search"
 	// SettingsServiceSetProcedure is the procedure name of the SettingsService's Set RPC.
 	SettingsServiceSetProcedure = "/settings.v1.SettingsService/Set"
+	// SettingsServiceDeleteProcedure is the procedure name of the SettingsService's Delete RPC.
+	SettingsServiceDeleteProcedure = "/settings.v1.SettingsService/Delete"
+	// SettingsServiceResolveSecretProcedure is the procedure name of the SettingsService's
+	// ResolveSecret RPC.
+	SettingsServiceResolveSecretProcedure = "/settings.v1.SettingsService/ResolveSecret"
 )
 
 var (
@@ -81,6 +86,22 @@ var (
 			Procedure:  SettingsServiceSetProcedure,
 		}
 	})
+	settingsServiceDeleteSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v1.File_settings_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("Delete"),
+			Procedure:        SettingsServiceDeleteProcedure,
+			IdempotencyLevel: connect.IdempotencyIdempotent,
+		}
+	})
+	settingsServiceResolveSecretSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v1.File_settings_v1_settings_proto.Services().ByName("SettingsService").Methods().ByName("ResolveSecret"),
+			Procedure:        SettingsServiceResolveSecretProcedure,
+			IdempotencyLevel: connect.IdempotencyNoSideEffects,
+		}
+	})
 )
 
 // SettingsServiceClient is a client for the settings.v1.SettingsService service.
@@ -92,11 +113,21 @@ type SettingsServiceClient interface {
 	// Empty fields in the key act as wildcards.
 	List(context.Context, *v1.ListRequest) (SettingsServiceListClientStream, error)
 	// Search finds settings matching specified criteria.
-	// Supports full-text search and filtering.
+	// Supports full-text search and filtering. Secret values are never
+	// returned or matched.
 	Search(context.Context, *v11.SearchRequest) (SettingsServiceSearchClientStream, error)
 	// Set creates or updates a setting value.
 	// Creates a new setting if it doesn't exist, updates if it does.
 	Set(context.Context, *v1.SetRequest) (*v1.SetResponse, error)
+	// Delete removes a setting and its value. Deleting a secret setting also
+	// requires setting_secret_manage.
+	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
+	// ResolveSecret returns a setting's plaintext value, decrypting it when it
+	// is secret. It is the only RPC that returns a secret value, and is meant
+	// for the service account of the integration that consumes it: no role
+	// holds setting_secret_read, which is granted per service account. Every
+	// call is audited.
+	ResolveSecret(context.Context, *v1.ResolveSecretRequest) (*v1.ResolveSecretResponse, error)
 }
 
 // NewSettingsServiceClient constructs a client for the settings.v1.SettingsService service.
@@ -154,11 +185,21 @@ type SettingsServiceHandler interface {
 	// Empty fields in the key act as wildcards.
 	List(context.Context, *v1.ListRequest, SettingsServiceListServerStream) error
 	// Search finds settings matching specified criteria.
-	// Supports full-text search and filtering.
+	// Supports full-text search and filtering. Secret values are never
+	// returned or matched.
 	Search(context.Context, *v11.SearchRequest, SettingsServiceSearchServerStream) error
 	// Set creates or updates a setting value.
 	// Creates a new setting if it doesn't exist, updates if it does.
 	Set(context.Context, *v1.SetRequest) (*v1.SetResponse, error)
+	// Delete removes a setting and its value. Deleting a secret setting also
+	// requires setting_secret_manage.
+	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
+	// ResolveSecret returns a setting's plaintext value, decrypting it when it
+	// is secret. It is the only RPC that returns a secret value, and is meant
+	// for the service account of the integration that consumes it: no role
+	// holds setting_secret_read, which is granted per service account. Every
+	// call is audited.
+	ResolveSecret(context.Context, *v1.ResolveSecretRequest) (*v1.ResolveSecretResponse, error)
 }
 
 // RegisterSettingsServiceHandler registers svc as the settings.v1.SettingsService implementation on
@@ -170,6 +211,8 @@ func RegisterSettingsServiceHandler(server *connect.Server, svc SettingsServiceH
 		connect.Method{Spec: settingsServiceListSpec(), Handler: adapter.list},
 		connect.Method{Spec: settingsServiceSearchSpec(), Handler: adapter.search},
 		connect.Method{Spec: settingsServiceSetSpec(), Handler: adapter.set},
+		connect.Method{Spec: settingsServiceDeleteSpec(), Handler: adapter.delete},
+		connect.Method{Spec: settingsServiceResolveSecretSpec(), Handler: adapter.resolveSecret},
 	)
 }
 
@@ -222,6 +265,14 @@ func (UnimplementedSettingsServiceHandler) Set(context.Context, *v1.SetRequest) 
 	return nil, connect.NewError(connect.CodeUnimplemented, "settings.v1.SettingsService.Set is not implemented")
 }
 
+func (UnimplementedSettingsServiceHandler) Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "settings.v1.SettingsService.Delete is not implemented")
+}
+
+func (UnimplementedSettingsServiceHandler) ResolveSecret(context.Context, *v1.ResolveSecretRequest) (*v1.ResolveSecretResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "settings.v1.SettingsService.ResolveSecret is not implemented")
+}
+
 type settingsServiceClient struct {
 	client *connect.Client
 }
@@ -253,6 +304,22 @@ func (c *settingsServiceClient) Search(ctx context.Context, req *v11.SearchReque
 func (c *settingsServiceClient) Set(ctx context.Context, req *v1.SetRequest) (*v1.SetResponse, error) {
 	var res v1.SetResponse
 	if err := c.client.CallUnary(ctx, settingsServiceSetSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) Delete(ctx context.Context, req *v1.DeleteRequest) (*v1.DeleteResponse, error) {
+	var res v1.DeleteResponse
+	if err := c.client.CallUnary(ctx, settingsServiceDeleteSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *settingsServiceClient) ResolveSecret(ctx context.Context, req *v1.ResolveSecretRequest) (*v1.ResolveSecretResponse, error) {
+	var res v1.ResolveSecretResponse
+	if err := c.client.CallUnary(ctx, settingsServiceResolveSecretSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -294,6 +361,30 @@ func (h settingsServiceHandler) set(ctx context.Context, _ connect.Spec, stream 
 		return err
 	}
 	res, err := h.svc.Set(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) delete(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.DeleteRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.Delete(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h settingsServiceHandler) resolveSecret(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ResolveSecretRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ResolveSecret(ctx, &req)
 	if err != nil {
 		return err
 	}

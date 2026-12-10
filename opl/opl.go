@@ -9,3 +9,8 @@ import _ "embed"
 //
 //go:embed geolocation/service_geolocation.opl.ts
 var Geolocation string
+
+// Settings is the generated OPL for the service_setting namespace.
+//
+//go:embed settings/service_setting.opl.ts
+var Settings string

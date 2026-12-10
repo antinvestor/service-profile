@@ -131,12 +131,16 @@ class SettingObject extends $pb.GeneratedMessage {
     Setting? key,
     $core.String? value,
     $core.String? updated,
+    $core.bool? secret,
+    $core.String? fingerprint,
   }) {
     final result = SettingObject._();
     if (id != null) result.id = id;
     if (key != null) result.key = key;
     if (value != null) result.value = value;
     if (updated != null) result.updated = updated;
+    if (secret != null) result.secret = secret;
+    if (fingerprint != null) result.fingerprint = fingerprint;
     return result;
   }
 
@@ -158,6 +162,8 @@ class SettingObject extends $pb.GeneratedMessage {
         subBuilder: Setting.$_createMessage)
     ..aOS(3, _omitFieldNames ? '' : 'value')
     ..aOS(4, _omitFieldNames ? '' : 'updated')
+    ..aOB(5, _omitFieldNames ? '' : 'secret')
+    ..aOS(6, _omitFieldNames ? '' : 'fingerprint')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -219,6 +225,24 @@ class SettingObject extends $pb.GeneratedMessage {
   $core.bool hasUpdated() => $_has(3);
   @$pb.TagNumber(4)
   void clearUpdated() => $_clearField(4);
+
+  @$pb.TagNumber(5)
+  $core.bool get secret => $_getBF(4);
+  @$pb.TagNumber(5)
+  set secret($core.bool value) => $_setBool(4, value);
+  @$pb.TagNumber(5)
+  $core.bool hasSecret() => $_has(4);
+  @$pb.TagNumber(5)
+  void clearSecret() => $_clearField(5);
+
+  @$pb.TagNumber(6)
+  $core.String get fingerprint => $_getSZ(5);
+  @$pb.TagNumber(6)
+  set fingerprint($core.String value) => $_setString(5, value);
+  @$pb.TagNumber(6)
+  $core.bool hasFingerprint() => $_has(5);
+  @$pb.TagNumber(6)
+  void clearFingerprint() => $_clearField(6);
 }
 
 /// GetRequest retrieves a single setting value.
@@ -513,10 +537,12 @@ class SetRequest extends $pb.GeneratedMessage {
   factory SetRequest({
     Setting? key,
     $core.String? value,
+    $core.bool? secret,
   }) {
     final result = SetRequest._();
     if (key != null) result.key = key;
     if (value != null) result.value = value;
+    if (secret != null) result.secret = secret;
     return result;
   }
 
@@ -536,6 +562,7 @@ class SetRequest extends $pb.GeneratedMessage {
     ..aOM<Setting>(1, _omitFieldNames ? '' : 'key',
         subBuilder: Setting.$_createMessage)
     ..aOS(2, _omitFieldNames ? '' : 'value')
+    ..aOB(3, _omitFieldNames ? '' : 'secret')
     ..hasRequiredFields = false;
 
   @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
@@ -577,6 +604,18 @@ class SetRequest extends $pb.GeneratedMessage {
   $core.bool hasValue() => $_has(1);
   @$pb.TagNumber(2)
   void clearValue() => $_clearField(2);
+
+  /// Store the value as a secret (requires setting_secret_manage). A setting
+  /// that is already secret stays secret whatever this flag says, and
+  /// replacing its value also requires setting_secret_manage.
+  @$pb.TagNumber(3)
+  $core.bool get secret => $_getBF(2);
+  @$pb.TagNumber(3)
+  set secret($core.bool value) => $_setBool(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasSecret() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearSecret() => $_clearField(3);
 }
 
 /// SetResponse returns the updated setting.
@@ -640,6 +679,256 @@ class SetResponse extends $pb.GeneratedMessage {
   SettingObject ensureData() => $_ensure(0);
 }
 
+/// DeleteRequest removes a setting and its value. The key is matched exactly:
+/// every field, empty ones included, must equal the stored key.
+class DeleteRequest extends $pb.GeneratedMessage {
+  factory DeleteRequest({
+    Setting? key,
+  }) {
+    final result = DeleteRequest._();
+    if (key != null) result.key = key;
+    return result;
+  }
+
+  DeleteRequest._();
+
+  factory DeleteRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      DeleteRequest()..mergeFromBuffer(data, registry);
+  factory DeleteRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      DeleteRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DeleteRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'settings.v1'),
+      createEmptyInstance: DeleteRequest.$_createMessage)
+    ..aOM<Setting>(1, _omitFieldNames ? '' : 'key',
+        subBuilder: Setting.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteRequest copyWith(void Function(DeleteRequest) updates) =>
+      super.copyWith((message) => updates(message as DeleteRequest))
+          as DeleteRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use DeleteRequest() / DeleteRequest.new instead')
+  static DeleteRequest create() => DeleteRequest._();
+  static $pb.GeneratedMessage $_createMessage() => DeleteRequest._();
+  @$core.override
+  DeleteRequest createEmptyInstance() => DeleteRequest._();
+  @$core.pragma('dart2js:noInline')
+  static DeleteRequest getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<DeleteRequest>(
+          DeleteRequest.$_createMessage);
+  static DeleteRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  Setting get key => $_getN(0);
+  @$pb.TagNumber(1)
+  set key(Setting value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasKey() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearKey() => $_clearField(1);
+  @$pb.TagNumber(1)
+  Setting ensureKey() => $_ensure(0);
+}
+
+/// DeleteResponse returns the deleted setting's metadata (never a secret value).
+class DeleteResponse extends $pb.GeneratedMessage {
+  factory DeleteResponse({
+    SettingObject? data,
+  }) {
+    final result = DeleteResponse._();
+    if (data != null) result.data = data;
+    return result;
+  }
+
+  DeleteResponse._();
+
+  factory DeleteResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      DeleteResponse()..mergeFromBuffer(data, registry);
+  factory DeleteResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      DeleteResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'DeleteResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'settings.v1'),
+      createEmptyInstance: DeleteResponse.$_createMessage)
+    ..aOM<SettingObject>(1, _omitFieldNames ? '' : 'data',
+        subBuilder: SettingObject.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  DeleteResponse copyWith(void Function(DeleteResponse) updates) =>
+      super.copyWith((message) => updates(message as DeleteResponse))
+          as DeleteResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated('Use DeleteResponse() / DeleteResponse.new instead')
+  static DeleteResponse create() => DeleteResponse._();
+  static $pb.GeneratedMessage $_createMessage() => DeleteResponse._();
+  @$core.override
+  DeleteResponse createEmptyInstance() => DeleteResponse._();
+  @$core.pragma('dart2js:noInline')
+  static DeleteResponse getDefault() =>
+      _defaultInstance ??= $pb.GeneratedMessage.$_defaultFor<DeleteResponse>(
+          DeleteResponse.$_createMessage);
+  static DeleteResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  SettingObject get data => $_getN(0);
+  @$pb.TagNumber(1)
+  set data(SettingObject value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasData() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearData() => $_clearField(1);
+  @$pb.TagNumber(1)
+  SettingObject ensureData() => $_ensure(0);
+}
+
+/// ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+/// The key is matched exactly, with no wildcards: every field, empty ones
+/// included, must equal the stored key.
+class ResolveSecretRequest extends $pb.GeneratedMessage {
+  factory ResolveSecretRequest({
+    Setting? key,
+  }) {
+    final result = ResolveSecretRequest._();
+    if (key != null) result.key = key;
+    return result;
+  }
+
+  ResolveSecretRequest._();
+
+  factory ResolveSecretRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ResolveSecretRequest()..mergeFromBuffer(data, registry);
+  factory ResolveSecretRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ResolveSecretRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResolveSecretRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'settings.v1'),
+      createEmptyInstance: ResolveSecretRequest.$_createMessage)
+    ..aOM<Setting>(1, _omitFieldNames ? '' : 'key',
+        subBuilder: Setting.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResolveSecretRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResolveSecretRequest copyWith(void Function(ResolveSecretRequest) updates) =>
+      super.copyWith((message) => updates(message as ResolveSecretRequest))
+          as ResolveSecretRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use ResolveSecretRequest() / ResolveSecretRequest.new instead')
+  static ResolveSecretRequest create() => ResolveSecretRequest._();
+  static $pb.GeneratedMessage $_createMessage() => ResolveSecretRequest._();
+  @$core.override
+  ResolveSecretRequest createEmptyInstance() => ResolveSecretRequest._();
+  @$core.pragma('dart2js:noInline')
+  static ResolveSecretRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResolveSecretRequest>(
+          ResolveSecretRequest.$_createMessage);
+  static ResolveSecretRequest? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  Setting get key => $_getN(0);
+  @$pb.TagNumber(1)
+  set key(Setting value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasKey() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearKey() => $_clearField(1);
+  @$pb.TagNumber(1)
+  Setting ensureKey() => $_ensure(0);
+}
+
+/// ResolveSecretResponse carries the decrypted value.
+class ResolveSecretResponse extends $pb.GeneratedMessage {
+  factory ResolveSecretResponse({
+    SettingObject? data,
+  }) {
+    final result = ResolveSecretResponse._();
+    if (data != null) result.data = data;
+    return result;
+  }
+
+  ResolveSecretResponse._();
+
+  factory ResolveSecretResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ResolveSecretResponse()..mergeFromBuffer(data, registry);
+  factory ResolveSecretResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ResolveSecretResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ResolveSecretResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'settings.v1'),
+      createEmptyInstance: ResolveSecretResponse.$_createMessage)
+    ..aOM<SettingObject>(1, _omitFieldNames ? '' : 'data',
+        subBuilder: SettingObject.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResolveSecretResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ResolveSecretResponse copyWith(
+          void Function(ResolveSecretResponse) updates) =>
+      super.copyWith((message) => updates(message as ResolveSecretResponse))
+          as ResolveSecretResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use ResolveSecretResponse() / ResolveSecretResponse.new instead')
+  static ResolveSecretResponse create() => ResolveSecretResponse._();
+  static $pb.GeneratedMessage $_createMessage() => ResolveSecretResponse._();
+  @$core.override
+  ResolveSecretResponse createEmptyInstance() => ResolveSecretResponse._();
+  @$core.pragma('dart2js:noInline')
+  static ResolveSecretResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ResolveSecretResponse>(
+          ResolveSecretResponse.$_createMessage);
+  static ResolveSecretResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  SettingObject get data => $_getN(0);
+  @$pb.TagNumber(1)
+  set data(SettingObject value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasData() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearData() => $_clearField(1);
+  @$pb.TagNumber(1)
+  SettingObject ensureData() => $_ensure(0);
+}
+
 /// SettingsService provides hierarchical configuration management.
 /// All RPCs require authentication via Bearer token.
 class SettingsServiceApi {
@@ -661,7 +950,8 @@ class SettingsServiceApi {
           ctx, 'SettingsService', 'List', request, ListResponse());
 
   /// Search finds settings matching specified criteria.
-  /// Supports full-text search and filtering.
+  /// Supports full-text search and filtering. Secret values are never
+  /// returned or matched.
   $async.Future<SearchResponse> search(
           $pb.ClientContext? ctx, $0.SearchRequest request) =>
       _client.invoke<SearchResponse>(
@@ -672,6 +962,23 @@ class SettingsServiceApi {
   $async.Future<SetResponse> set($pb.ClientContext? ctx, SetRequest request) =>
       _client.invoke<SetResponse>(
           ctx, 'SettingsService', 'Set', request, SetResponse());
+
+  /// Delete removes a setting and its value. Deleting a secret setting also
+  /// requires setting_secret_manage.
+  $async.Future<DeleteResponse> delete(
+          $pb.ClientContext? ctx, DeleteRequest request) =>
+      _client.invoke<DeleteResponse>(
+          ctx, 'SettingsService', 'Delete', request, DeleteResponse());
+
+  /// ResolveSecret returns a setting's plaintext value, decrypting it when it
+  /// is secret. It is the only RPC that returns a secret value, and is meant
+  /// for the service account of the integration that consumes it: no role
+  /// holds setting_secret_read, which is granted per service account. Every
+  /// call is audited.
+  $async.Future<ResolveSecretResponse> resolveSecret(
+          $pb.ClientContext? ctx, ResolveSecretRequest request) =>
+      _client.invoke<ResolveSecretResponse>(ctx, 'SettingsService',
+          'ResolveSecret', request, ResolveSecretResponse());
 }
 
 const $core.bool _omitFieldNames =

@@ -54,6 +54,8 @@ const SettingObject$json = {
     },
     {'1': 'value', '3': 3, '4': 1, '5': 9, '10': 'value'},
     {'1': 'updated', '3': 4, '4': 1, '5': 9, '10': 'updated'},
+    {'1': 'secret', '3': 5, '4': 1, '5': 8, '10': 'secret'},
+    {'1': 'fingerprint', '3': 6, '4': 1, '5': 9, '10': 'fingerprint'},
   ],
 };
 
@@ -61,7 +63,8 @@ const SettingObject$json = {
 final $typed_data.Uint8List settingObjectDescriptor = $convert.base64Decode(
     'Cg1TZXR0aW5nT2JqZWN0EisKAmlkGAEgASgJQhu6SBhyFhADGCgyEFswLTlhLXpfLV17Myw0MH'
     '1SAmlkEiYKA2tleRgCIAEoCzIULnNldHRpbmdzLnYxLlNldHRpbmdSA2tleRIUCgV2YWx1ZRgD'
-    'IAEoCVIFdmFsdWUSGAoHdXBkYXRlZBgEIAEoCVIHdXBkYXRlZA==');
+    'IAEoCVIFdmFsdWUSGAoHdXBkYXRlZBgEIAEoCVIHdXBkYXRlZBIWCgZzZWNyZXQYBSABKAhSBn'
+    'NlY3JldBIgCgtmaW5nZXJwcmludBgGIAEoCVILZmluZ2VycHJpbnQ=');
 
 @$core.Deprecated('Use getRequestDescriptor instead')
 const GetRequest$json = {
@@ -174,13 +177,14 @@ const SetRequest$json = {
       '10': 'key'
     },
     {'1': 'value', '3': 2, '4': 1, '5': 9, '10': 'value'},
+    {'1': 'secret', '3': 3, '4': 1, '5': 8, '10': 'secret'},
   ],
 };
 
 /// Descriptor for `SetRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List setRequestDescriptor = $convert.base64Decode(
     'CgpTZXRSZXF1ZXN0EiYKA2tleRgBIAEoCzIULnNldHRpbmdzLnYxLlNldHRpbmdSA2tleRIUCg'
-    'V2YWx1ZRgCIAEoCVIFdmFsdWU=');
+    'V2YWx1ZRgCIAEoCVIFdmFsdWUSFgoGc2VjcmV0GAMgASgIUgZzZWNyZXQ=');
 
 @$core.Deprecated('Use setResponseDescriptor instead')
 const SetResponse$json = {
@@ -201,6 +205,88 @@ const SetResponse$json = {
 final $typed_data.Uint8List setResponseDescriptor = $convert.base64Decode(
     'CgtTZXRSZXNwb25zZRIuCgRkYXRhGAEgASgLMhouc2V0dGluZ3MudjEuU2V0dGluZ09iamVjdF'
     'IEZGF0YQ==');
+
+@$core.Deprecated('Use deleteRequestDescriptor instead')
+const DeleteRequest$json = {
+  '1': 'DeleteRequest',
+  '2': [
+    {
+      '1': 'key',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.settings.v1.Setting',
+      '8': {},
+      '10': 'key'
+    },
+  ],
+};
+
+/// Descriptor for `DeleteRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List deleteRequestDescriptor = $convert.base64Decode(
+    'Cg1EZWxldGVSZXF1ZXN0Ei4KA2tleRgBIAEoCzIULnNldHRpbmdzLnYxLlNldHRpbmdCBrpIA8'
+    'gBAVIDa2V5');
+
+@$core.Deprecated('Use deleteResponseDescriptor instead')
+const DeleteResponse$json = {
+  '1': 'DeleteResponse',
+  '2': [
+    {
+      '1': 'data',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.settings.v1.SettingObject',
+      '10': 'data'
+    },
+  ],
+};
+
+/// Descriptor for `DeleteResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List deleteResponseDescriptor = $convert.base64Decode(
+    'Cg5EZWxldGVSZXNwb25zZRIuCgRkYXRhGAEgASgLMhouc2V0dGluZ3MudjEuU2V0dGluZ09iam'
+    'VjdFIEZGF0YQ==');
+
+@$core.Deprecated('Use resolveSecretRequestDescriptor instead')
+const ResolveSecretRequest$json = {
+  '1': 'ResolveSecretRequest',
+  '2': [
+    {
+      '1': 'key',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.settings.v1.Setting',
+      '8': {},
+      '10': 'key'
+    },
+  ],
+};
+
+/// Descriptor for `ResolveSecretRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List resolveSecretRequestDescriptor = $convert.base64Decode(
+    'ChRSZXNvbHZlU2VjcmV0UmVxdWVzdBIuCgNrZXkYASABKAsyFC5zZXR0aW5ncy52MS5TZXR0aW'
+    '5nQga6SAPIAQFSA2tleQ==');
+
+@$core.Deprecated('Use resolveSecretResponseDescriptor instead')
+const ResolveSecretResponse$json = {
+  '1': 'ResolveSecretResponse',
+  '2': [
+    {
+      '1': 'data',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.settings.v1.SettingObject',
+      '10': 'data'
+    },
+  ],
+};
+
+/// Descriptor for `ResolveSecretResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List resolveSecretResponseDescriptor = $convert.base64Decode(
+    'ChVSZXNvbHZlU2VjcmV0UmVzcG9uc2USLgoEZGF0YRgBIAEoCzIaLnNldHRpbmdzLnYxLlNldH'
+    'RpbmdPYmplY3RSBGRhdGE=');
 
 const $core.Map<$core.String, $core.dynamic> SettingsServiceBase$json = {
   '1': 'SettingsService',
@@ -231,6 +317,18 @@ const $core.Map<$core.String, $core.dynamic> SettingsServiceBase$json = {
       '3': '.settings.v1.SetResponse',
       '4': {}
     },
+    {
+      '1': 'Delete',
+      '2': '.settings.v1.DeleteRequest',
+      '3': '.settings.v1.DeleteResponse',
+      '4': {'34': 2},
+    },
+    {
+      '1': 'ResolveSecret',
+      '2': '.settings.v1.ResolveSecretRequest',
+      '3': '.settings.v1.ResolveSecretResponse',
+      '4': {'34': 1},
+    },
   ],
   '3': {},
 };
@@ -253,6 +351,10 @@ const $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
   '.settings.v1.SearchResponse': SearchResponse$json,
   '.settings.v1.SetRequest': SetRequest$json,
   '.settings.v1.SetResponse': SetResponse$json,
+  '.settings.v1.DeleteRequest': DeleteRequest$json,
+  '.settings.v1.DeleteResponse': DeleteResponse$json,
+  '.settings.v1.ResolveSecretRequest': ResolveSecretRequest$json,
+  '.settings.v1.ResolveSecretResponse': ResolveSecretResponse$json,
 };
 
 /// Descriptor for `SettingsService`. Decode as a `google.protobuf.ServiceDescriptorProto`.
@@ -279,8 +381,21 @@ final $typed_data.Uint8List settingsServiceDescriptor = $convert.base64Decode(
     'NyZWF0ZXMgb3IgdXBkYXRlcyBhIHNldHRpbmcgdmFsdWUuIElmIHRoZSBzZXR0aW5nIGV4aXN0'
     'cywgaXQgaXMgdXBkYXRlZCB3aXRoIHRoZSBuZXcgdmFsdWUgYW5kIHRpbWVzdGFtcC4gSWYgaX'
     'QgZG9lc24ndCBleGlzdCwgYSBuZXcgc2V0dGluZyBpcyBjcmVhdGVkLioKc2V0U2V0dGluZ4K1'
-    'GBAKDnNldHRpbmdfbWFuYWdlGuABgrUY2wEKD3NlcnZpY2Vfc2V0dGluZxIMc2V0dGluZ192aW'
-    'V3Eg5zZXR0aW5nX21hbmFnZRogCAESDHNldHRpbmdfdmlldxIOc2V0dGluZ19tYW5hZ2UaIAgC'
-    'EgxzZXR0aW5nX3ZpZXcSDnNldHRpbmdfbWFuYWdlGhAIAxIMc2V0dGluZ192aWV3GhAIBBIMc2'
-    'V0dGluZ192aWV3GiAIBRIMc2V0dGluZ192aWV3Eg5zZXR0aW5nX21hbmFnZRogCAYSDHNldHRp'
-    'bmdfdmlldxIOc2V0dGluZ19tYW5hZ2U=');
+    'GBAKDnNldHRpbmdfbWFuYWdlEusBCgZEZWxldGUSGi5zZXR0aW5ncy52MS5EZWxldGVSZXF1ZX'
+    'N0Ghsuc2V0dGluZ3MudjEuRGVsZXRlUmVzcG9uc2UipwGQAgK6R4wBCghTZXR0aW5ncxIQRGVs'
+    'ZXRlIGEgc2V0dGluZxpfUmVtb3ZlcyBhIHNldHRpbmcgYW5kIGl0cyB2YWx1ZS4gRGVsZXRpbm'
+    'cgYSBzZWNyZXQgc2V0dGluZyBhbHNvIHJlcXVpcmVzIHNldHRpbmdfc2VjcmV0X21hbmFnZS4q'
+    'DWRlbGV0ZVNldHRpbmeCtRgQCg5zZXR0aW5nX21hbmFnZRL/AgoNUmVzb2x2ZVNlY3JldBIhLn'
+    'NldHRpbmdzLnYxLlJlc29sdmVTZWNyZXRSZXF1ZXN0GiIuc2V0dGluZ3MudjEuUmVzb2x2ZVNl'
+    'Y3JldFJlc3BvbnNlIqYCkAIBukeGAgoIU2V0dGluZ3MSI1Jlc29sdmUgYSBzZXR0aW5nJ3MgcG'
+    'xhaW50ZXh0IHZhbHVlGsUBUmV0dXJucyBhIHNldHRpbmcncyB2YWx1ZSwgZGVjcnlwdGluZyBp'
+    'dCB3aGVuIGl0IGlzIHNlY3JldC4gU2VydmljZS10by1zZXJ2aWNlIG9ubHk6IHNldHRpbmdfc2'
+    'VjcmV0X3JlYWQgaXMgZ3JhbnRlZCBleHBsaWNpdGx5IHRvIHRoZSBjb25zdW1pbmcgaW50ZWdy'
+    'YXRpb24ncyBzZXJ2aWNlIGFjY291bnQuIEV2ZXJ5IGNhbGwgaXMgYXVkaXRlZC4qDXJlc29sdm'
+    'VTZWNyZXSCtRgVChNzZXR0aW5nX3NlY3JldF9yZWFkGroCgrUYtQIKD3NlcnZpY2Vfc2V0dGlu'
+    'ZxIMc2V0dGluZ192aWV3Eg5zZXR0aW5nX21hbmFnZRIVc2V0dGluZ19zZWNyZXRfbWFuYWdlEh'
+    'NzZXR0aW5nX3NlY3JldF9yZWFkGjcIARIMc2V0dGluZ192aWV3Eg5zZXR0aW5nX21hbmFnZRIV'
+    'c2V0dGluZ19zZWNyZXRfbWFuYWdlGjcIAhIMc2V0dGluZ192aWV3Eg5zZXR0aW5nX21hbmFnZR'
+    'IVc2V0dGluZ19zZWNyZXRfbWFuYWdlGhAIAxIMc2V0dGluZ192aWV3GhAIBBIMc2V0dGluZ192'
+    'aWV3GiAIBRIMc2V0dGluZ192aWV3Eg5zZXR0aW5nX21hbmFnZRogCAYSDHNldHRpbmdfdmlldx'
+    'IOc2V0dGluZ19tYW5hZ2U=');

@@ -30,6 +30,10 @@ abstract class SettingsServiceBase extends $pb.GeneratedService {
       $pb.ServerContext ctx, $0.SearchRequest request);
   $async.Future<$2.SetResponse> set(
       $pb.ServerContext ctx, $2.SetRequest request);
+  $async.Future<$2.DeleteResponse> delete(
+      $pb.ServerContext ctx, $2.DeleteRequest request);
+  $async.Future<$2.ResolveSecretResponse> resolveSecret(
+      $pb.ServerContext ctx, $2.ResolveSecretRequest request);
 
   $pb.GeneratedMessage createRequest($core.String methodName) {
     switch (methodName) {
@@ -41,6 +45,10 @@ abstract class SettingsServiceBase extends $pb.GeneratedService {
         return $0.SearchRequest();
       case 'Set':
         return $2.SetRequest();
+      case 'Delete':
+        return $2.DeleteRequest();
+      case 'ResolveSecret':
+        return $2.ResolveSecretRequest();
       default:
         throw $core.ArgumentError('Unknown method: $methodName');
     }
@@ -57,6 +65,10 @@ abstract class SettingsServiceBase extends $pb.GeneratedService {
         return search(ctx, request as $0.SearchRequest);
       case 'Set':
         return set(ctx, request as $2.SetRequest);
+      case 'Delete':
+        return delete(ctx, request as $2.DeleteRequest);
+      case 'ResolveSecret':
+        return resolveSecret(ctx, request as $2.ResolveSecretRequest);
       default:
         throw $core.ArgumentError('Unknown method: $methodName');
     }
