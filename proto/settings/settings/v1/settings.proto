@@ -100,8 +100,10 @@ message SettingObject {
     (buf.validate.field).string.pattern = "[0-9a-z_-]{3,40}"
   ]; // Unique identifier for this setting instance
   Setting key = 2; // Hierarchical key identifying the setting
-  string value = 3; // Setting value (JSON string for complex values)
+  string value = 3; // Setting value (JSON string for complex values); always empty for a secret setting
   string updated = 4; // Last update timestamp (RFC3339)
+  bool secret = 5; // The value is a secret: stored encrypted and never returned by Get or List
+  string fingerprint = 6; // Short keyed hash of a secret value, to tell which value is set without revealing it
 }
 
 // GetRequest retrieves a single setting value.
@@ -133,11 +135,34 @@ message ListResponse {
 message SetRequest {
   Setting key = 1; // Setting key to set
   string value = 2; // New value for the setting
+  // Store the value as a secret (requires setting_secret_manage). A setting
+  // that is already secret stays secret whatever this flag says.
+  bool secret = 3;
 }
 
 // SetResponse returns the updated setting.
 message SetResponse {
   SettingObject data = 1; // The updated setting
+}
+
+// DeleteRequest removes a setting and its value.
+message DeleteRequest {
+  Setting key = 1 [(buf.validate.field).required = true]; // Setting key to delete
+}
+
+// DeleteResponse returns the deleted setting's metadata (never a secret value).
+message DeleteResponse {
+  SettingObject data = 1; // The deleted setting
+}
+
+// ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+message ResolveSecretRequest {
+  Setting key = 1 [(buf.validate.field).required = true]; // Setting key to resolve
+}
+
+// ResolveSecretResponse carries the decrypted value.
+message ResolveSecretResponse {
+  SettingObject data = 1; // The setting with its plaintext value
 }
 
 // -----------------------------------------------------
@@ -151,21 +176,28 @@ service SettingsService {
     namespace: "service_setting"
     permissions: [
       "setting_view",
-      "setting_manage"
+      "setting_manage",
+      "setting_secret_manage",
+      "setting_secret_read"
     ]
+    // setting_secret_read is bound to no role, not even ROLE_SERVICE: it is
+    // granted explicitly, per service account, to the integration that
+    // consumes a secret.
     role_bindings: [
       {
         role: ROLE_OWNER
         permissions: [
           "setting_view",
-          "setting_manage"
+          "setting_manage",
+          "setting_secret_manage"
         ]
       },
       {
         role: ROLE_ADMIN
         permissions: [
           "setting_view",
-          "setting_manage"
+          "setting_manage",
+          "setting_secret_manage"
         ]
       },
       {
@@ -177,7 +209,8 @@ service SettingsService {
         permissions: ["setting_view"]
       },
       {
-        // Partition members may read and write their own settings.
+        // Partition members may read and write their own settings, but never
+        // secret ones (setting_secret_manage).
         role: ROLE_MEMBER
         permissions: [
           "setting_view",
@@ -249,6 +282,39 @@ service SettingsService {
       operation_id: "setSetting"
       summary: "Create or update a setting"
       description: "Creates or updates a setting value. If the setting exists, it is updated with the new value and timestamp. If it doesn't exist, a new setting is created."
+      tags: "Settings"
+    };
+  }
+
+  // Delete removes a setting and its value. Deleting a secret setting also
+  // requires setting_secret_manage.
+  rpc Delete(DeleteRequest) returns (DeleteResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (common.v1.method_permissions) = {
+      permissions: ["setting_manage"]
+    };
+    option (gnostic.openapi.v3.operation) = {
+      operation_id: "deleteSetting"
+      summary: "Delete a setting"
+      description: "Removes a setting and its value. Deleting a secret setting also requires setting_secret_manage."
+      tags: "Settings"
+    };
+  }
+
+  // ResolveSecret returns a setting's plaintext value, decrypting it when it
+  // is secret. It is the only RPC that returns a secret value, and is meant
+  // for the service account of the integration that consumes it: no role
+  // holds setting_secret_read, which is granted per service account. Every
+  // call is audited.
+  rpc ResolveSecret(ResolveSecretRequest) returns (ResolveSecretResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+    option (common.v1.method_permissions) = {
+      permissions: ["setting_secret_read"]
+    };
+    option (gnostic.openapi.v3.operation) = {
+      operation_id: "resolveSecret"
+      summary: "Resolve a setting's plaintext value"
+      description: "Returns a setting's value, decrypting it when it is secret. Service-to-service only: setting_secret_read is granted explicitly to the consuming integration's service account. Every call is audited."
       tags: "Settings"
     };
   }

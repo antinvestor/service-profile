@@ -11,6 +11,46 @@ info:
     url: https://github.com/antinvestor/apis/blob/master/LICENSE
   version: v1.0.0
 paths:
+  /settings.v1.SettingsService/Delete:
+    post:
+      tags:
+        - Settings
+        - settings.v1.SettingsService
+      summary: Delete a setting
+      description: Removes a setting and its value. Deleting a secret setting also requires setting_secret_manage.
+      operationId: deleteSetting
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/settings.v1.DeleteRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/settings.v1.DeleteResponse'
   /settings.v1.SettingsService/Get:
     get:
       tags:
@@ -22,36 +62,49 @@ paths:
       parameters:
         - name: Connect-Protocol-Version
           in: header
-          required: true
+          description: Define the version of the Connect protocol
           schema:
             $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
         - name: Connect-Timeout-Ms
           in: header
+          description: Define the timeout, in ms
           schema:
             $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
         - name: message
           in: query
+          description: The URL-encoded message query parameter contains the JSON or binary serialized request message
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/settings.v1.GetRequest'
         - name: encoding
           in: query
+          description: Define which encoding or 'Message-Codec' to use
           required: true
           schema:
             $ref: '#/components/schemas/encoding'
+          example: json
         - name: base64
           in: query
+          description: Specifies if the message query param is base64 encoded, which may be required for binary data
           schema:
             $ref: '#/components/schemas/base64'
+          example: false
         - name: compression
           in: query
+          description: Which compression algorithm to use for this request
           schema:
             $ref: '#/components/schemas/compression'
+          example: gzip
         - name: connect
           in: query
+          description: Define the version of the Connect protocol
+          required: true
           schema:
             $ref: '#/components/schemas/connect'
+          example: v1
       responses:
         default:
           description: Error
@@ -71,17 +124,20 @@ paths:
         - settings.v1.SettingsService
       summary: Get a setting value
       description: Retrieves a single setting value by its hierarchical key. The service returns the most specific matching setting based on the key hierarchy (instance-level > object-level > global).
-      operationId: getSetting
+      operationId: getSetting2
       parameters:
         - name: Connect-Protocol-Version
           in: header
-          required: true
+          description: Define the version of the Connect protocol
           schema:
             $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
         - name: Connect-Timeout-Ms
           in: header
+          description: Define the timeout, in ms
           schema:
             $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
       requestBody:
         content:
           application/json:
@@ -102,6 +158,112 @@ paths:
               schema:
                 $ref: '#/components/schemas/settings.v1.GetResponse'
   /settings.v1.SettingsService/List: {}
+  /settings.v1.SettingsService/ResolveSecret:
+    get:
+      tags:
+        - Settings
+        - settings.v1.SettingsService
+      summary: Resolve a setting's plaintext value
+      description: 'Returns a setting''s value, decrypting it when it is secret. Service-to-service only: setting_secret_read is granted explicitly to the consuming integration''s service account. Every call is audited.'
+      operationId: resolveSecret
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+        - name: message
+          in: query
+          description: The URL-encoded message query parameter contains the JSON or binary serialized request message
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/settings.v1.ResolveSecretRequest'
+        - name: encoding
+          in: query
+          description: Define which encoding or 'Message-Codec' to use
+          required: true
+          schema:
+            $ref: '#/components/schemas/encoding'
+          example: json
+        - name: base64
+          in: query
+          description: Specifies if the message query param is base64 encoded, which may be required for binary data
+          schema:
+            $ref: '#/components/schemas/base64'
+          example: false
+        - name: compression
+          in: query
+          description: Which compression algorithm to use for this request
+          schema:
+            $ref: '#/components/schemas/compression'
+          example: gzip
+        - name: connect
+          in: query
+          description: Define the version of the Connect protocol
+          required: true
+          schema:
+            $ref: '#/components/schemas/connect'
+          example: v1
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/settings.v1.ResolveSecretResponse'
+    post:
+      tags:
+        - Settings
+        - settings.v1.SettingsService
+      summary: Resolve a setting's plaintext value
+      description: 'Returns a setting''s value, decrypting it when it is secret. Service-to-service only: setting_secret_read is granted explicitly to the consuming integration''s service account. Every call is audited.'
+      operationId: resolveSecret2
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/settings.v1.ResolveSecretRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/settings.v1.ResolveSecretResponse'
   /settings.v1.SettingsService/Search: {}
   /settings.v1.SettingsService/Set:
     post:
@@ -114,13 +276,16 @@ paths:
       parameters:
         - name: Connect-Protocol-Version
           in: header
-          required: true
+          description: Define the version of the Connect protocol
           schema:
             $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
         - name: Connect-Timeout-Ms
           in: header
+          description: Define the timeout, in ms
           schema:
             $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
       requestBody:
         content:
           application/json:
@@ -144,6 +309,8 @@ components:
   schemas:
     base64:
       type: boolean
+      examples:
+        - false
       title: base64
       description: Specifies if the message query param is base64 encoded, which may be required for binary data
     common.v1.PageCursor:
@@ -175,9 +342,10 @@ components:
           title: id_query
           description: Specific ID or ID pattern to search for
         cursor:
+          allOf:
+            - $ref: '#/components/schemas/common.v1.PageCursor'
           title: cursor
           description: Pagination parameters
-          $ref: '#/components/schemas/common.v1.PageCursor'
         properties:
           type: array
           items:
@@ -185,15 +353,18 @@ components:
           title: properties
           description: Specific properties/fields to include in results
         extras:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Struct'
           title: extras
           description: Service-specific additional search parameters
-          $ref: '#/components/schemas/google.protobuf.Struct'
       title: SearchRequest
       additionalProperties: false
       description: |-
         SearchRequest provides a standard structure for search operations across services.
          Supports text search, ID-based queries, pagination, property filtering, and extensibility.
     compression:
+      examples:
+        - gzip
       title: compression
       enum:
         - identity
@@ -201,19 +372,23 @@ components:
         - br
       description: Which compression algorithm to use for this request
     connect:
+      examples:
+        - v1
       title: connect
       enum:
         - v1
       description: Define the version of the Connect protocol
     connect-protocol-version:
       type: number
-      title: Connect-Protocol-Version
-      enum:
+      examples:
         - 1
+      title: Connect-Protocol-Version
       description: Define the version of the Connect protocol
       const: 1
     connect-timeout-header:
       type: number
+      examples:
+        - 1000
       title: Connect-Timeout-Ms
       description: Define the timeout, in ms
     connect.error:
@@ -257,44 +432,31 @@ components:
       properties:
         type:
           type: string
-          description: 'A URL that acts as a globally unique identifier for the type of the serialized message. For example: `type.googleapis.com/google.rpc.ErrorInfo`. This is used to determine the schema of the data in the `value` field and is the discriminator for the `debug` field.'
+          description: 'A URL that acts as a globally unique identifier for the type of the serialized message. For example: `type.googleapis.com/google.rpc.ErrorInfo`.'
         value:
           type: string
-          format: binary
+          format: byte
           description: The Protobuf message, serialized as bytes and base64-encoded. The specific message type is identified by the `type` field.
         debug:
-          oneOf:
-            - type: object
-              title: Any
-              additionalProperties: true
-              description: Detailed error information.
-          discriminator:
-            propertyName: type
+          type: object
           title: Debug
+          additionalProperties: true
           description: Deserialized error detail payload. The 'type' field indicates the schema. This field is for easier debugging and should not be relied upon for application logic.
       additionalProperties: true
       description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message, with an additional debug field for ConnectRPC error details.
     encoding:
+      examples:
+        - json
       title: encoding
       enum:
         - proto
         - json
       description: Define which encoding or 'Message-Codec' to use
     google.protobuf.ListValue:
-      type: object
-      properties:
-        values:
-          type: array
-          items:
-            $ref: '#/components/schemas/google.protobuf.Value'
-          title: values
-          description: Repeated field of dynamically typed values.
-      title: ListValue
-      additionalProperties: false
-      description: |-
-        `ListValue` is a wrapper around a repeated field of values.
-
-         The JSON representation for `ListValue` is JSON array.
+      type: array
+      items:
+        $ref: '#/components/schemas/google.protobuf.Value'
+      description: A JSON array whose elements may be any JSON value.
     google.protobuf.NullValue:
       type: string
       title: NullValue
@@ -309,26 +471,7 @@ components:
       type: object
       additionalProperties:
         $ref: '#/components/schemas/google.protobuf.Value'
-      description: |-
-        `Struct` represents a structured data value, consisting of fields
-         which map to dynamically typed values. In some languages, `Struct`
-         might be supported by a native representation. For example, in
-         scripting languages like JS a struct is represented as an
-         object. The details of that representation are described together
-         with the proto support for the language.
-
-         The JSON representation for `Struct` is JSON object.
-    google.protobuf.Struct.FieldsEntry:
-      type: object
-      properties:
-        key:
-          type: string
-          title: key
-        value:
-          title: value
-          $ref: '#/components/schemas/google.protobuf.Value'
-      title: FieldsEntry
-      additionalProperties: false
+      description: A JSON object whose property values may be any JSON value.
     google.protobuf.Value:
       oneOf:
         - type: "null"
@@ -338,20 +481,39 @@ components:
         - type: array
         - type: object
           additionalProperties: true
-      description: |-
-        `Value` represents a dynamically typed value which can be either
-         null, a number, a string, a boolean, a recursive struct value, or a
-         list of values. A producer of value is expected to set one of these
-         variants. Absence of any variant indicates an error.
-
-         The JSON representation for `Value` is JSON value.
+      description: 'Any JSON value: `null`, number, string, boolean, array, or object.'
+    settings.v1.DeleteRequest:
+      type: object
+      properties:
+        key:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.Setting'
+          title: key
+          description: Setting key to delete
+      title: DeleteRequest
+      required:
+        - key
+      additionalProperties: false
+      description: DeleteRequest removes a setting and its value.
+    settings.v1.DeleteResponse:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.SettingObject'
+          title: data
+          description: The deleted setting
+      title: DeleteResponse
+      additionalProperties: false
+      description: DeleteResponse returns the deleted setting's metadata (never a secret value).
     settings.v1.GetRequest:
       type: object
       properties:
         key:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.Setting'
           title: key
           description: Setting key to retrieve
-          $ref: '#/components/schemas/settings.v1.Setting'
       title: GetRequest
       additionalProperties: false
       description: GetRequest retrieves a single setting value.
@@ -359,9 +521,10 @@ components:
       type: object
       properties:
         data:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.SettingObject'
           title: data
           description: The requested setting
-          $ref: '#/components/schemas/settings.v1.SettingObject'
       title: GetResponse
       additionalProperties: false
       description: GetResponse returns the requested setting.
@@ -369,9 +532,10 @@ components:
       type: object
       properties:
         key:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.Setting'
           title: key
           description: Partial key for filtering (empty fields match all)
-          $ref: '#/components/schemas/settings.v1.Setting'
       title: ListRequest
       additionalProperties: false
       description: ListRequest retrieves all settings matching a partial key.
@@ -387,6 +551,30 @@ components:
       title: ListResponse
       additionalProperties: false
       description: ListResponse returns matching settings.
+    settings.v1.ResolveSecretRequest:
+      type: object
+      properties:
+        key:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.Setting'
+          title: key
+          description: Setting key to resolve
+      title: ResolveSecretRequest
+      required:
+        - key
+      additionalProperties: false
+      description: ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+    settings.v1.ResolveSecretResponse:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.SettingObject'
+          title: data
+          description: The setting with its plaintext value
+      title: ResolveSecretResponse
+      additionalProperties: false
+      description: ResolveSecretResponse carries the decrypted value.
     settings.v1.SearchResponse:
       type: object
       properties:
@@ -403,13 +591,20 @@ components:
       type: object
       properties:
         key:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.Setting'
           title: key
           description: Setting key to set
-          $ref: '#/components/schemas/settings.v1.Setting'
         value:
           type: string
           title: value
           description: New value for the setting
+        secret:
+          type: boolean
+          title: secret
+          description: |-
+            Store the value as a secret (requires setting_secret_manage). A setting
+             that is already secret stays secret whatever this flag says.
       title: SetRequest
       additionalProperties: false
       description: SetRequest creates or updates a setting value.
@@ -417,9 +612,10 @@ components:
       type: object
       properties:
         data:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.SettingObject'
           title: data
           description: The updated setting
-          $ref: '#/components/schemas/settings.v1.SettingObject'
       title: SetResponse
       additionalProperties: false
       description: SetResponse returns the updated setting.
@@ -430,7 +626,7 @@ components:
           type: string
           title: name
           minLength: 2
-          description: Setting name (e.g., "theme", "max_upload_size")
+          description: Setting name (e.g., "theme", "max_upload_size"); empty in ListRequest keys to match all
         object:
           type: string
           title: object
@@ -469,17 +665,26 @@ components:
           pattern: '[0-9a-z_-]{3,40}'
           description: Unique identifier for this setting instance
         key:
+          allOf:
+            - $ref: '#/components/schemas/settings.v1.Setting'
           title: key
           description: Hierarchical key identifying the setting
-          $ref: '#/components/schemas/settings.v1.Setting'
         value:
           type: string
           title: value
-          description: Setting value (JSON string for complex values)
+          description: Setting value (JSON string for complex values); always empty for a secret setting
         updated:
           type: string
           title: updated
           description: Last update timestamp (RFC3339)
+        secret:
+          type: boolean
+          title: secret
+          description: 'The value is a secret: stored encrypted and never returned by Get or List'
+        fingerprint:
+          type: string
+          title: fingerprint
+          description: Short keyed hash of a secret value, to tell which value is set without revealing it
       title: SettingObject
       additionalProperties: false
       description: SettingObject represents a stored setting with its value and metadata.

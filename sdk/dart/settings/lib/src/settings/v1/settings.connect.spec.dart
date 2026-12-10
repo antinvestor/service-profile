@@ -51,4 +51,27 @@ abstract final class SettingsService {
     settingsv1settings.SetRequest.new,
     settingsv1settings.SetResponse.new,
   );
+
+  /// Delete removes a setting and its value. Deleting a secret setting also
+  /// requires setting_secret_manage.
+  static const delete = connect.Spec(
+    '/$name/Delete',
+    connect.StreamType.unary,
+    settingsv1settings.DeleteRequest.new,
+    settingsv1settings.DeleteResponse.new,
+    idempotency: connect.Idempotency.idempotent,
+  );
+
+  /// ResolveSecret returns a setting's plaintext value, decrypting it when it
+  /// is secret. It is the only RPC that returns a secret value, and is meant
+  /// for the service account of the integration that consumes it: no role
+  /// holds setting_secret_read, which is granted per service account. Every
+  /// call is audited.
+  static const resolveSecret = connect.Spec(
+    '/$name/ResolveSecret',
+    connect.StreamType.unary,
+    settingsv1settings.ResolveSecretRequest.new,
+    settingsv1settings.ResolveSecretResponse.new,
+    idempotency: connect.Idempotency.noSideEffects,
+  );
 }

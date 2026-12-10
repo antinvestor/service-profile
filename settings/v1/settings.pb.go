@@ -119,10 +119,12 @@ func (x *Setting) GetModule() string {
 // SettingObject represents a stored setting with its value and metadata.
 type SettingObject struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`           // Unique identifier for this setting instance
-	Key           *Setting               `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`         // Hierarchical key identifying the setting
-	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`     // Setting value (JSON string for complex values)
-	Updated       string                 `protobuf:"bytes,4,opt,name=updated,proto3" json:"updated,omitempty"` // Last update timestamp (RFC3339)
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`                   // Unique identifier for this setting instance
+	Key           *Setting               `protobuf:"bytes,2,opt,name=key,proto3" json:"key,omitempty"`                 // Hierarchical key identifying the setting
+	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`             // Setting value (JSON string for complex values); always empty for a secret setting
+	Updated       string                 `protobuf:"bytes,4,opt,name=updated,proto3" json:"updated,omitempty"`         // Last update timestamp (RFC3339)
+	Secret        bool                   `protobuf:"varint,5,opt,name=secret,proto3" json:"secret,omitempty"`          // The value is a secret: stored encrypted and never returned by Get or List
+	Fingerprint   string                 `protobuf:"bytes,6,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"` // Short keyed hash of a secret value, to tell which value is set without revealing it
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -181,6 +183,20 @@ func (x *SettingObject) GetValue() string {
 func (x *SettingObject) GetUpdated() string {
 	if x != nil {
 		return x.Updated
+	}
+	return ""
+}
+
+func (x *SettingObject) GetSecret() bool {
+	if x != nil {
+		return x.Secret
+	}
+	return false
+}
+
+func (x *SettingObject) GetFingerprint() string {
+	if x != nil {
+		return x.Fingerprint
 	}
 	return ""
 }
@@ -412,9 +428,12 @@ func (x *ListResponse) GetData() []*SettingObject {
 
 // SetRequest creates or updates a setting value.
 type SetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Key           *Setting               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`     // Setting key to set
-	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // New value for the setting
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Key   *Setting               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`     // Setting key to set
+	Value string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // New value for the setting
+	// Store the value as a secret (requires setting_secret_manage). A setting
+	// that is already secret stays secret whatever this flag says.
+	Secret        bool `protobuf:"varint,3,opt,name=secret,proto3" json:"secret,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -463,6 +482,13 @@ func (x *SetRequest) GetValue() string {
 	return ""
 }
 
+func (x *SetRequest) GetSecret() bool {
+	if x != nil {
+		return x.Secret
+	}
+	return false
+}
+
 // SetResponse returns the updated setting.
 type SetResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -508,6 +534,186 @@ func (x *SetResponse) GetData() *SettingObject {
 	return nil
 }
 
+// DeleteRequest removes a setting and its value.
+type DeleteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           *Setting               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"` // Setting key to delete
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteRequest) Reset() {
+	*x = DeleteRequest{}
+	mi := &file_settings_v1_settings_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteRequest) ProtoMessage() {}
+
+func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_settings_v1_settings_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
+func (*DeleteRequest) Descriptor() ([]byte, []int) {
+	return file_settings_v1_settings_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *DeleteRequest) GetKey() *Setting {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+// DeleteResponse returns the deleted setting's metadata (never a secret value).
+type DeleteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          *SettingObject         `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"` // The deleted setting
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteResponse) Reset() {
+	*x = DeleteResponse{}
+	mi := &file_settings_v1_settings_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteResponse) ProtoMessage() {}
+
+func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_settings_v1_settings_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteResponse.ProtoReflect.Descriptor instead.
+func (*DeleteResponse) Descriptor() ([]byte, []int) {
+	return file_settings_v1_settings_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DeleteResponse) GetData() *SettingObject {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+// ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+type ResolveSecretRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Key           *Setting               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"` // Setting key to resolve
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveSecretRequest) Reset() {
+	*x = ResolveSecretRequest{}
+	mi := &file_settings_v1_settings_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveSecretRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveSecretRequest) ProtoMessage() {}
+
+func (x *ResolveSecretRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_settings_v1_settings_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveSecretRequest.ProtoReflect.Descriptor instead.
+func (*ResolveSecretRequest) Descriptor() ([]byte, []int) {
+	return file_settings_v1_settings_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ResolveSecretRequest) GetKey() *Setting {
+	if x != nil {
+		return x.Key
+	}
+	return nil
+}
+
+// ResolveSecretResponse carries the decrypted value.
+type ResolveSecretResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          *SettingObject         `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"` // The setting with its plaintext value
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResolveSecretResponse) Reset() {
+	*x = ResolveSecretResponse{}
+	mi := &file_settings_v1_settings_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResolveSecretResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResolveSecretResponse) ProtoMessage() {}
+
+func (x *ResolveSecretResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_settings_v1_settings_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResolveSecretResponse.ProtoReflect.Descriptor instead.
+func (*ResolveSecretResponse) Descriptor() ([]byte, []int) {
+	return file_settings_v1_settings_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ResolveSecretResponse) GetData() *SettingObject {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 var File_settings_v1_settings_proto protoreflect.FileDescriptor
 
 const file_settings_v1_settings_proto_rawDesc = "" +
@@ -522,12 +728,14 @@ const file_settings_v1_settings_proto_rawDesc = "" +
 	"\x04lang\x18\x04 \x01(\tB\n" +
 	"\xbaH\a\xd8\x01\x01r\x02\x10\x02R\x04lang\x12\"\n" +
 	"\x06module\x18\x05 \x01(\tB\n" +
-	"\xbaH\a\xd8\x01\x01r\x02\x10\x03R\x06module\"\x94\x01\n" +
+	"\xbaH\a\xd8\x01\x01r\x02\x10\x03R\x06module\"\xce\x01\n" +
 	"\rSettingObject\x12+\n" +
 	"\x02id\x18\x01 \x01(\tB\x1b\xbaH\x18r\x16\x10\x03\x18(2\x10[0-9a-z_-]{3,40}R\x02id\x12&\n" +
 	"\x03key\x18\x02 \x01(\v2\x14.settings.v1.SettingR\x03key\x12\x14\n" +
 	"\x05value\x18\x03 \x01(\tR\x05value\x12\x18\n" +
-	"\aupdated\x18\x04 \x01(\tR\aupdated\"4\n" +
+	"\aupdated\x18\x04 \x01(\tR\aupdated\x12\x16\n" +
+	"\x06secret\x18\x05 \x01(\bR\x06secret\x12 \n" +
+	"\vfingerprint\x18\x06 \x01(\tR\vfingerprint\"4\n" +
 	"\n" +
 	"GetRequest\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.settings.v1.SettingR\x03key\"=\n" +
@@ -538,13 +746,22 @@ const file_settings_v1_settings_proto_rawDesc = "" +
 	"\vListRequest\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.settings.v1.SettingR\x03key\">\n" +
 	"\fListResponse\x12.\n" +
-	"\x04data\x18\x01 \x03(\v2\x1a.settings.v1.SettingObjectR\x04data\"J\n" +
+	"\x04data\x18\x01 \x03(\v2\x1a.settings.v1.SettingObjectR\x04data\"b\n" +
 	"\n" +
 	"SetRequest\x12&\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.settings.v1.SettingR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"=\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\x12\x16\n" +
+	"\x06secret\x18\x03 \x01(\bR\x06secret\"=\n" +
 	"\vSetResponse\x12.\n" +
-	"\x04data\x18\x01 \x01(\v2\x1a.settings.v1.SettingObjectR\x04data2\xba\v\n" +
+	"\x04data\x18\x01 \x01(\v2\x1a.settings.v1.SettingObjectR\x04data\"?\n" +
+	"\rDeleteRequest\x12.\n" +
+	"\x03key\x18\x01 \x01(\v2\x14.settings.v1.SettingB\x06\xbaH\x03\xc8\x01\x01R\x03key\"@\n" +
+	"\x0eDeleteResponse\x12.\n" +
+	"\x04data\x18\x01 \x01(\v2\x1a.settings.v1.SettingObjectR\x04data\"F\n" +
+	"\x14ResolveSecretRequest\x12.\n" +
+	"\x03key\x18\x01 \x01(\v2\x14.settings.v1.SettingB\x06\xbaH\x03\xc8\x01\x01R\x03key\"G\n" +
+	"\x15ResolveSecretResponse\x12.\n" +
+	"\x04data\x18\x01 \x01(\v2\x1a.settings.v1.SettingObjectR\x04data2\x84\x11\n" +
 	"\x0fSettingsService\x12\xb7\x02\n" +
 	"\x03Get\x12\x17.settings.v1.GetRequest\x1a\x18.settings.v1.GetResponse\"\xfc\x01\xbaG\xe3\x01\n" +
 	"\bSettings\x12\x13Get a setting value\x1a\xb5\x01Retrieves a single setting value by its hierarchical key. The service returns the most specific matching setting based on the key hierarchy (instance-level > object-level > global).*\n" +
@@ -559,8 +776,14 @@ const file_settings_v1_settings_proto_rawDesc = "" +
 	"\x03Set\x12\x17.settings.v1.SetRequest\x1a\x18.settings.v1.SetResponse\"\xe6\x01\xbaG\xce\x01\n" +
 	"\bSettings\x12\x1aCreate or update a setting\x1a\x99\x01Creates or updates a setting value. If the setting exists, it is updated with the new value and timestamp. If it doesn't exist, a new setting is created.*\n" +
 	"setSetting\x82\xb5\x18\x10\n" +
-	"\x0esetting_manage\x1a\xe0\x01\x82\xb5\x18\xdb\x01\n" +
-	"\x0fservice_setting\x12\fsetting_view\x12\x0esetting_manage\x1a \b\x01\x12\fsetting_view\x12\x0esetting_manage\x1a \b\x02\x12\fsetting_view\x12\x0esetting_manage\x1a\x10\b\x03\x12\fsetting_view\x1a\x10\b\x04\x12\fsetting_view\x1a \b\x05\x12\fsetting_view\x12\x0esetting_manage\x1a \b\x06\x12\fsetting_view\x12\x0esetting_manageB\xac\x06\xbaG\xfc\x04\x12\xd0\x04\n" +
+	"\x0esetting_manage\x12\xeb\x01\n" +
+	"\x06Delete\x12\x1a.settings.v1.DeleteRequest\x1a\x1b.settings.v1.DeleteResponse\"\xa7\x01\xbaG\x8c\x01\n" +
+	"\bSettings\x12\x10Delete a setting\x1a_Removes a setting and its value. Deleting a secret setting also requires setting_secret_manage.*\rdeleteSetting\x82\xb5\x18\x10\n" +
+	"\x0esetting_manage\x90\x02\x02\x12\xff\x02\n" +
+	"\rResolveSecret\x12!.settings.v1.ResolveSecretRequest\x1a\".settings.v1.ResolveSecretResponse\"\xa6\x02\xbaG\x86\x02\n" +
+	"\bSettings\x12#Resolve a setting's plaintext value\x1a\xc5\x01Returns a setting's value, decrypting it when it is secret. Service-to-service only: setting_secret_read is granted explicitly to the consuming integration's service account. Every call is audited.*\rresolveSecret\x82\xb5\x18\x15\n" +
+	"\x13setting_secret_read\x90\x02\x01\x1a\xba\x02\x82\xb5\x18\xb5\x02\n" +
+	"\x0fservice_setting\x12\fsetting_view\x12\x0esetting_manage\x12\x15setting_secret_manage\x12\x13setting_secret_read\x1a7\b\x01\x12\fsetting_view\x12\x0esetting_manage\x12\x15setting_secret_manage\x1a7\b\x02\x12\fsetting_view\x12\x0esetting_manage\x12\x15setting_secret_manage\x1a\x10\b\x03\x12\fsetting_view\x1a\x10\b\x04\x12\fsetting_view\x1a \b\x05\x12\fsetting_view\x12\x0esetting_manage\x1a \b\x06\x12\fsetting_view\x12\x0esetting_manageB\xac\x06\xbaG\xfc\x04\x12\xd0\x04\n" +
 	"\x10Settings Service\x12\x8d\x03The Settings Service provides hierarchical configuration management for applications and services. It supports multi-level scoping (global, object-level, instance-level), localization, and module-specific settings. Settings can be organized by object type, object ID, language, and module, enabling flexible configuration management for multi-tenant applications with internationalization support.\"Y\n" +
 	"\x10Ant Investor Ltd\x12/https://github.com/antinvestor/service-settings\x1a\x14info@antinvestor.com*I\n" +
 	"\x0eApache License\x127https://github.com/antinvestor/apis/blob/master/LICENSE2\x06v1.0.0*':%\n" +
@@ -583,18 +806,22 @@ func file_settings_v1_settings_proto_rawDescGZIP() []byte {
 	return file_settings_v1_settings_proto_rawDescData
 }
 
-var file_settings_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_settings_v1_settings_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_settings_v1_settings_proto_goTypes = []any{
-	(*Setting)(nil),          // 0: settings.v1.Setting
-	(*SettingObject)(nil),    // 1: settings.v1.SettingObject
-	(*GetRequest)(nil),       // 2: settings.v1.GetRequest
-	(*GetResponse)(nil),      // 3: settings.v1.GetResponse
-	(*SearchResponse)(nil),   // 4: settings.v1.SearchResponse
-	(*ListRequest)(nil),      // 5: settings.v1.ListRequest
-	(*ListResponse)(nil),     // 6: settings.v1.ListResponse
-	(*SetRequest)(nil),       // 7: settings.v1.SetRequest
-	(*SetResponse)(nil),      // 8: settings.v1.SetResponse
-	(*v1.SearchRequest)(nil), // 9: common.v1.SearchRequest
+	(*Setting)(nil),               // 0: settings.v1.Setting
+	(*SettingObject)(nil),         // 1: settings.v1.SettingObject
+	(*GetRequest)(nil),            // 2: settings.v1.GetRequest
+	(*GetResponse)(nil),           // 3: settings.v1.GetResponse
+	(*SearchResponse)(nil),        // 4: settings.v1.SearchResponse
+	(*ListRequest)(nil),           // 5: settings.v1.ListRequest
+	(*ListResponse)(nil),          // 6: settings.v1.ListResponse
+	(*SetRequest)(nil),            // 7: settings.v1.SetRequest
+	(*SetResponse)(nil),           // 8: settings.v1.SetResponse
+	(*DeleteRequest)(nil),         // 9: settings.v1.DeleteRequest
+	(*DeleteResponse)(nil),        // 10: settings.v1.DeleteResponse
+	(*ResolveSecretRequest)(nil),  // 11: settings.v1.ResolveSecretRequest
+	(*ResolveSecretResponse)(nil), // 12: settings.v1.ResolveSecretResponse
+	(*v1.SearchRequest)(nil),      // 13: common.v1.SearchRequest
 }
 var file_settings_v1_settings_proto_depIdxs = []int32{
 	0,  // 0: settings.v1.SettingObject.key:type_name -> settings.v1.Setting
@@ -605,19 +832,27 @@ var file_settings_v1_settings_proto_depIdxs = []int32{
 	1,  // 5: settings.v1.ListResponse.data:type_name -> settings.v1.SettingObject
 	0,  // 6: settings.v1.SetRequest.key:type_name -> settings.v1.Setting
 	1,  // 7: settings.v1.SetResponse.data:type_name -> settings.v1.SettingObject
-	2,  // 8: settings.v1.SettingsService.Get:input_type -> settings.v1.GetRequest
-	5,  // 9: settings.v1.SettingsService.List:input_type -> settings.v1.ListRequest
-	9,  // 10: settings.v1.SettingsService.Search:input_type -> common.v1.SearchRequest
-	7,  // 11: settings.v1.SettingsService.Set:input_type -> settings.v1.SetRequest
-	3,  // 12: settings.v1.SettingsService.Get:output_type -> settings.v1.GetResponse
-	6,  // 13: settings.v1.SettingsService.List:output_type -> settings.v1.ListResponse
-	4,  // 14: settings.v1.SettingsService.Search:output_type -> settings.v1.SearchResponse
-	8,  // 15: settings.v1.SettingsService.Set:output_type -> settings.v1.SetResponse
-	12, // [12:16] is the sub-list for method output_type
-	8,  // [8:12] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	0,  // 8: settings.v1.DeleteRequest.key:type_name -> settings.v1.Setting
+	1,  // 9: settings.v1.DeleteResponse.data:type_name -> settings.v1.SettingObject
+	0,  // 10: settings.v1.ResolveSecretRequest.key:type_name -> settings.v1.Setting
+	1,  // 11: settings.v1.ResolveSecretResponse.data:type_name -> settings.v1.SettingObject
+	2,  // 12: settings.v1.SettingsService.Get:input_type -> settings.v1.GetRequest
+	5,  // 13: settings.v1.SettingsService.List:input_type -> settings.v1.ListRequest
+	13, // 14: settings.v1.SettingsService.Search:input_type -> common.v1.SearchRequest
+	7,  // 15: settings.v1.SettingsService.Set:input_type -> settings.v1.SetRequest
+	9,  // 16: settings.v1.SettingsService.Delete:input_type -> settings.v1.DeleteRequest
+	11, // 17: settings.v1.SettingsService.ResolveSecret:input_type -> settings.v1.ResolveSecretRequest
+	3,  // 18: settings.v1.SettingsService.Get:output_type -> settings.v1.GetResponse
+	6,  // 19: settings.v1.SettingsService.List:output_type -> settings.v1.ListResponse
+	4,  // 20: settings.v1.SettingsService.Search:output_type -> settings.v1.SearchResponse
+	8,  // 21: settings.v1.SettingsService.Set:output_type -> settings.v1.SetResponse
+	10, // 22: settings.v1.SettingsService.Delete:output_type -> settings.v1.DeleteResponse
+	12, // 23: settings.v1.SettingsService.ResolveSecret:output_type -> settings.v1.ResolveSecretResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_settings_v1_settings_proto_init() }
@@ -631,7 +866,7 @@ func file_settings_v1_settings_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_settings_v1_settings_proto_rawDesc), len(file_settings_v1_settings_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

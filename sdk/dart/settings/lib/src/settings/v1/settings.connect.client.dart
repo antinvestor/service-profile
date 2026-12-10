@@ -86,4 +86,45 @@ extension type SettingsServiceClient (connect.Transport _transport) {
       onTrailer: onTrailer,
     );
   }
+
+  /// Delete removes a setting and its value. Deleting a secret setting also
+  /// requires setting_secret_manage.
+  Future<settingsv1settings.DeleteResponse> delete(
+    settingsv1settings.DeleteRequest input, {
+    connect.Headers? headers,
+    connect.AbortSignal? signal,
+    Function(connect.Headers)? onHeader,
+    Function(connect.Headers)? onTrailer,
+  }) {
+    return connect.Client(_transport).unary(
+      specs.SettingsService.delete,
+      input,
+      signal: signal,
+      headers: headers,
+      onHeader: onHeader,
+      onTrailer: onTrailer,
+    );
+  }
+
+  /// ResolveSecret returns a setting's plaintext value, decrypting it when it
+  /// is secret. It is the only RPC that returns a secret value, and is meant
+  /// for the service account of the integration that consumes it: no role
+  /// holds setting_secret_read, which is granted per service account. Every
+  /// call is audited.
+  Future<settingsv1settings.ResolveSecretResponse> resolveSecret(
+    settingsv1settings.ResolveSecretRequest input, {
+    connect.Headers? headers,
+    connect.AbortSignal? signal,
+    Function(connect.Headers)? onHeader,
+    Function(connect.Headers)? onTrailer,
+  }) {
+    return connect.Client(_transport).unary(
+      specs.SettingsService.resolveSecret,
+      input,
+      signal: signal,
+      headers: headers,
+      onHeader: onHeader,
+      onTrailer: onTrailer,
+    );
+  }
 }
