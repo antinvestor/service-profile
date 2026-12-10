@@ -18,7 +18,7 @@ require (
 	connectrpc.com/connect/v2 v2.1.0
 	firebase.google.com/go/v4 v4.23.0
 	github.com/antinvestor/common/audit v0.1.1
-	github.com/antinvestor/common/freshlogin v0.0.0-20261210162007-e80cf58978be
+	github.com/antinvestor/common/freshlogin v0.1.0
 	github.com/antinvestor/common/v3 v3.0.2
 	github.com/antinvestor/service-trustage v0.6.8
 	github.com/golang-jwt/jwt/v5 v5.4.0
