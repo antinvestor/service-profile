@@ -34,7 +34,8 @@ abstract final class SettingsService {
   );
 
   /// Search finds settings matching specified criteria.
-  /// Supports full-text search and filtering.
+  /// Supports full-text search and filtering. Secret values are never
+  /// returned or matched.
   static const search = connect.Spec(
     '/$name/Search',
     connect.StreamType.server,

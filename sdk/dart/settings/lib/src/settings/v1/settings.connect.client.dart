@@ -50,7 +50,8 @@ extension type SettingsServiceClient (connect.Transport _transport) {
   }
 
   /// Search finds settings matching specified criteria.
-  /// Supports full-text search and filtering.
+  /// Supports full-text search and filtering. Secret values are never
+  /// returned or matched.
   Stream<settingsv1settings.SearchResponse> search(
     commonv1common.SearchRequest input, {
     connect.Headers? headers,

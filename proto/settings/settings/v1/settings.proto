@@ -103,7 +103,7 @@ message SettingObject {
   string value = 3; // Setting value (JSON string for complex values); always empty for a secret setting
   string updated = 4; // Last update timestamp (RFC3339)
   bool secret = 5; // The value is a secret: stored encrypted and never returned by Get or List
-  string fingerprint = 6; // Short keyed hash of a secret value, to tell which value is set without revealing it
+  string fingerprint = 6; // First 12 hex chars of an HMAC-SHA-256 of a secret value, keyed per tenant by the server; tells which value is set without revealing it
 }
 
 // GetRequest retrieves a single setting value.
@@ -136,7 +136,8 @@ message SetRequest {
   Setting key = 1; // Setting key to set
   string value = 2; // New value for the setting
   // Store the value as a secret (requires setting_secret_manage). A setting
-  // that is already secret stays secret whatever this flag says.
+  // that is already secret stays secret whatever this flag says, and
+  // replacing its value also requires setting_secret_manage.
   bool secret = 3;
 }
 
@@ -145,7 +146,8 @@ message SetResponse {
   SettingObject data = 1; // The updated setting
 }
 
-// DeleteRequest removes a setting and its value.
+// DeleteRequest removes a setting and its value. The key is matched exactly:
+// every field, empty ones included, must equal the stored key.
 message DeleteRequest {
   Setting key = 1 [(buf.validate.field).required = true]; // Setting key to delete
 }
@@ -156,6 +158,8 @@ message DeleteResponse {
 }
 
 // ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+// The key is matched exactly, with no wildcards: every field, empty ones
+// included, must equal the stored key.
 message ResolveSecretRequest {
   Setting key = 1 [(buf.validate.field).required = true]; // Setting key to resolve
 }
@@ -258,7 +262,8 @@ service SettingsService {
   }
 
   // Search finds settings matching specified criteria.
-  // Supports full-text search and filtering.
+  // Supports full-text search and filtering. Secret values are never
+  // returned or matched.
   rpc Search(common.v1.SearchRequest) returns (stream SearchResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
     option (common.v1.method_permissions) = {

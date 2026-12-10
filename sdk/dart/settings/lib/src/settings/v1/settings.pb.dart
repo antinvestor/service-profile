@@ -606,7 +606,8 @@ class SetRequest extends $pb.GeneratedMessage {
   void clearValue() => $_clearField(2);
 
   /// Store the value as a secret (requires setting_secret_manage). A setting
-  /// that is already secret stays secret whatever this flag says.
+  /// that is already secret stays secret whatever this flag says, and
+  /// replacing its value also requires setting_secret_manage.
   @$pb.TagNumber(3)
   $core.bool get secret => $_getBF(2);
   @$pb.TagNumber(3)
@@ -678,7 +679,8 @@ class SetResponse extends $pb.GeneratedMessage {
   SettingObject ensureData() => $_ensure(0);
 }
 
-/// DeleteRequest removes a setting and its value.
+/// DeleteRequest removes a setting and its value. The key is matched exactly:
+/// every field, empty ones included, must equal the stored key.
 class DeleteRequest extends $pb.GeneratedMessage {
   factory DeleteRequest({
     Setting? key,
@@ -801,6 +803,8 @@ class DeleteResponse extends $pb.GeneratedMessage {
 }
 
 /// ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+/// The key is matched exactly, with no wildcards: every field, empty ones
+/// included, must equal the stored key.
 class ResolveSecretRequest extends $pb.GeneratedMessage {
   factory ResolveSecretRequest({
     Setting? key,
@@ -946,7 +950,8 @@ class SettingsServiceApi {
           ctx, 'SettingsService', 'List', request, ListResponse());
 
   /// Search finds settings matching specified criteria.
-  /// Supports full-text search and filtering.
+  /// Supports full-text search and filtering. Secret values are never
+  /// returned or matched.
   $async.Future<SearchResponse> search(
           $pb.ClientContext? ctx, $0.SearchRequest request) =>
       _client.invoke<SearchResponse>(

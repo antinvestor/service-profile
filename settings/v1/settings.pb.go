@@ -124,7 +124,7 @@ type SettingObject struct {
 	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"`             // Setting value (JSON string for complex values); always empty for a secret setting
 	Updated       string                 `protobuf:"bytes,4,opt,name=updated,proto3" json:"updated,omitempty"`         // Last update timestamp (RFC3339)
 	Secret        bool                   `protobuf:"varint,5,opt,name=secret,proto3" json:"secret,omitempty"`          // The value is a secret: stored encrypted and never returned by Get or List
-	Fingerprint   string                 `protobuf:"bytes,6,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"` // Short keyed hash of a secret value, to tell which value is set without revealing it
+	Fingerprint   string                 `protobuf:"bytes,6,opt,name=fingerprint,proto3" json:"fingerprint,omitempty"` // First 12 hex chars of an HMAC-SHA-256 of a secret value, keyed per tenant by the server; tells which value is set without revealing it
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -432,7 +432,8 @@ type SetRequest struct {
 	Key   *Setting               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`     // Setting key to set
 	Value string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // New value for the setting
 	// Store the value as a secret (requires setting_secret_manage). A setting
-	// that is already secret stays secret whatever this flag says.
+	// that is already secret stays secret whatever this flag says, and
+	// replacing its value also requires setting_secret_manage.
 	Secret        bool `protobuf:"varint,3,opt,name=secret,proto3" json:"secret,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -534,7 +535,8 @@ func (x *SetResponse) GetData() *SettingObject {
 	return nil
 }
 
-// DeleteRequest removes a setting and its value.
+// DeleteRequest removes a setting and its value. The key is matched exactly:
+// every field, empty ones included, must equal the stored key.
 type DeleteRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Key           *Setting               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"` // Setting key to delete
@@ -625,6 +627,8 @@ func (x *DeleteResponse) GetData() *SettingObject {
 }
 
 // ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+// The key is matched exactly, with no wildcards: every field, empty ones
+// included, must equal the stored key.
 type ResolveSecretRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Key           *Setting               `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"` // Setting key to resolve

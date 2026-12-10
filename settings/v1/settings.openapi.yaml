@@ -494,7 +494,9 @@ components:
       required:
         - key
       additionalProperties: false
-      description: DeleteRequest removes a setting and its value.
+      description: |-
+        DeleteRequest removes a setting and its value. The key is matched exactly:
+         every field, empty ones included, must equal the stored key.
     settings.v1.DeleteResponse:
       type: object
       properties:
@@ -563,7 +565,10 @@ components:
       required:
         - key
       additionalProperties: false
-      description: ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+      description: |-
+        ResolveSecretRequest asks for the plaintext of a setting, secret or not.
+         The key is matched exactly, with no wildcards: every field, empty ones
+         included, must equal the stored key.
     settings.v1.ResolveSecretResponse:
       type: object
       properties:
@@ -604,7 +609,8 @@ components:
           title: secret
           description: |-
             Store the value as a secret (requires setting_secret_manage). A setting
-             that is already secret stays secret whatever this flag says.
+             that is already secret stays secret whatever this flag says, and
+             replacing its value also requires setting_secret_manage.
       title: SetRequest
       additionalProperties: false
       description: SetRequest creates or updates a setting value.
@@ -684,7 +690,7 @@ components:
         fingerprint:
           type: string
           title: fingerprint
-          description: Short keyed hash of a secret value, to tell which value is set without revealing it
+          description: First 12 hex chars of an HMAC-SHA-256 of a secret value, keyed per tenant by the server; tells which value is set without revealing it
       title: SettingObject
       additionalProperties: false
       description: SettingObject represents a stored setting with its value and metadata.

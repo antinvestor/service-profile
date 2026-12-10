@@ -113,7 +113,8 @@ type SettingsServiceClient interface {
 	// Empty fields in the key act as wildcards.
 	List(context.Context, *v1.ListRequest) (SettingsServiceListClientStream, error)
 	// Search finds settings matching specified criteria.
-	// Supports full-text search and filtering.
+	// Supports full-text search and filtering. Secret values are never
+	// returned or matched.
 	Search(context.Context, *v11.SearchRequest) (SettingsServiceSearchClientStream, error)
 	// Set creates or updates a setting value.
 	// Creates a new setting if it doesn't exist, updates if it does.
@@ -184,7 +185,8 @@ type SettingsServiceHandler interface {
 	// Empty fields in the key act as wildcards.
 	List(context.Context, *v1.ListRequest, SettingsServiceListServerStream) error
 	// Search finds settings matching specified criteria.
-	// Supports full-text search and filtering.
+	// Supports full-text search and filtering. Secret values are never
+	// returned or matched.
 	Search(context.Context, *v11.SearchRequest, SettingsServiceSearchServerStream) error
 	// Set creates or updates a setting value.
 	// Creates a new setting if it doesn't exist, updates if it does.
