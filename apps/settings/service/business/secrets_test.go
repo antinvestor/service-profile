@@ -550,36 +550,54 @@ func (ts *SettingsTestSuite) TestSecret_PartitionsOfOneTenantShareTheDataKey() {
 }
 
 // TestAudit_FailedAuditLeavesNoChange: the value write and its audit row are
-// one transaction, so a change whose audit cannot be written is not stored.
+// one transaction, so a change whose audit row cannot be written is not
+// stored. The audit row is made to fail on its own column (an action longer
+// than varchar(20)); the value and actor are valid.
 func (ts *SettingsTestSuite) TestAudit_FailedAuditLeavesNoChange() {
 	ts.WithTestDependancies(ts.T(), func(t *testing.T, depOpt *definition.DependencyOption) {
 		ctx, svc := ts.CreateService(t, depOpt)
-		nb := ts.NewBusiness(ctx, svc, ts.FreshKeyRing())
-		tenantID, partitionID := util.IDString(), util.IDString()
-		key := &settingsv1.Setting{Module: "Listings", Name: "audit.atomic"}
+		dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+		refRepo := repository.NewReferenceRepository(ctx, dbPool, svc.WorkManager())
+		valRepo := ts.valRepo(ctx, svc)
+		caller := ts.WithAuthClaims(ctx, util.IDString(), util.IDString(), util.IDString())
 
-		// An actor longer than the audit column makes the audit insert fail.
-		tooLong := ts.WithAuthClaims(ctx, tenantID, partitionID, strings.Repeat("x", 300))
-		_, err := nb.Set(tooLong, &settingsv1.SetRequest{Key: key, Value: "v1"})
-		require.Error(t, err)
+		ref := &models.SettingRef{Module: "Listings", Name: "audit.atomic"}
+		require.NoError(t, refRepo.Create(caller, ref))
+		badAudit := func() *models.SettingAudit {
+			return &models.SettingAudit{Ref: ref.GetID(), Action: strings.Repeat("x", 30), Actor: "a"}
+		}
+		goodAudit := func(action string) *models.SettingAudit {
+			return &models.SettingAudit{Ref: ref.GetID(), Action: action, Actor: "a"}
+		}
 
-		caller := ts.WithAuthClaims(ctx, tenantID, partitionID, util.IDString())
-		got, err := nb.Get(caller, &settingsv1.GetRequest{Key: key})
+		val := &models.SettingVal{Ref: ref.GetID(), Detail: "v1"}
+		val.GenID(caller)
+		require.Error(t, valRepo.CreateAudited(caller, val, badAudit()))
+		vals, err := valRepo.GetByRef(caller, ref.GetID())
 		require.NoError(t, err)
-		require.Empty(t, got.GetData().GetId(), "the unaudited value was rolled back")
+		require.Empty(t, vals, "the unaudited create was rolled back")
 
-		_, err = nb.Set(caller, &settingsv1.SetRequest{Key: key, Value: "v1"})
-		require.NoError(t, err)
-		_, err = nb.Set(tooLong, &settingsv1.SetRequest{Key: key, Value: "v2"})
-		require.Error(t, err)
-		got, err = nb.Get(caller, &settingsv1.GetRequest{Key: key})
-		require.NoError(t, err)
-		require.Equal(t, "v1", got.GetData().GetValue(), "the unaudited update was rolled back")
+		val = &models.SettingVal{Ref: ref.GetID(), Detail: "v1"}
+		val.GenID(caller)
+		require.NoError(t, valRepo.CreateAudited(caller, val, goodAudit(models.AuditActionCreate)))
 
-		_, err = nb.Delete(tooLong, &settingsv1.DeleteRequest{Key: key})
-		require.Error(t, err)
-		got, err = nb.Get(caller, &settingsv1.GetRequest{Key: key})
+		stored, err := valRepo.GetByID(caller, val.GetID())
 		require.NoError(t, err)
-		require.Equal(t, "v1", got.GetData().GetValue(), "the unaudited delete was rolled back")
+		stored.Detail = "v2"
+		require.Error(t, valRepo.UpdateAudited(caller, stored, badAudit()))
+		after, err := valRepo.GetByID(caller, val.GetID())
+		require.NoError(t, err)
+		require.Equal(t, "v1", after.Detail, "the unaudited update was rolled back")
+		require.Equal(t, uint(1), after.GetVersion())
+
+		require.Error(t, valRepo.DeleteAudited(caller, after, ref, badAudit()))
+		_, err = valRepo.GetByID(caller, val.GetID())
+		require.NoError(t, err, "the unaudited delete was rolled back")
+		_, err = refRepo.GetByID(caller, ref.GetID())
+		require.NoError(t, err)
+
+		require.NoError(t, valRepo.DeleteAudited(caller, after, ref, goodAudit(models.AuditActionDelete)))
+		_, err = valRepo.GetByID(caller, val.GetID())
+		require.Error(t, err, "an audited delete removes the value")
 	})
 }
