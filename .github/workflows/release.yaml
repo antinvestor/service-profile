@@ -22,25 +22,6 @@ jobs:
       packages: write
     uses: antinvestor/common/.github/workflows/docker-release.yml@main
 
-  # Optional BSR publish. Reusable workflow jobs cannot use continue-on-error, so
-  # skip entirely when BUF_TOKEN is absent (repo variable BUF_PUSH_ENABLED=true to enable).
-  buf-push:
-    if: github.event_name == 'push' && vars.BUF_PUSH_ENABLED == 'true'
-    permissions:
-      contents: read
-    uses: antinvestor/common/.github/workflows/buf-push.yaml@main
-    secrets:
-      buf_token: ${{ secrets.BUF_TOKEN }}
-
-  # Merge opl/**/*.opl.ts into identity-authorization-keto namespaces.ts.
-  opl-push:
-    if: github.event_name == 'push'
-    permissions:
-      contents: read
-    uses: antinvestor/common/.github/workflows/opl-push.yml@main
-    secrets:
-      deploy_token: ${{ secrets.DEPLOY_REPO_TOKEN }}
-
   ship-identity-profile:
     needs: [docker]
     if: always() && (needs.docker.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
