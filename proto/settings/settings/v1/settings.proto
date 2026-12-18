@@ -137,7 +137,8 @@ message SetRequest {
   string value = 2; // New value for the setting
   // Store the value as a secret (requires setting_secret_manage). A setting
   // that is already secret stays secret whatever this flag says, and
-  // replacing its value also requires setting_secret_manage.
+  // replacing its value also requires setting_secret_manage. The service
+  // treats the credentials it knows as secret whatever this flag says.
   bool secret = 3;
 }
 
@@ -184,6 +185,9 @@ service SettingsService {
       "setting_secret_manage",
       "setting_secret_read"
     ]
+    // setting_secret_manage guards writes to secret settings and to protected
+    // ones, such as a partition's payment methods; with it goes a login from
+    // the last five minutes.
     // setting_secret_read is bound to no role, not even ROLE_SERVICE: it is
     // granted explicitly, per service account, to the integration that
     // consumes a secret.
@@ -214,7 +218,7 @@ service SettingsService {
       },
       {
         // Partition members may read and write their own settings, but never
-        // secret ones (setting_secret_manage).
+        // secret or protected ones (setting_secret_manage).
         role: ROLE_MEMBER
         permissions: [
           "setting_view",
@@ -278,7 +282,8 @@ service SettingsService {
   }
 
   // Set creates or updates a setting value.
-  // Creates a new setting if it doesn't exist, updates if it does.
+  // Creates a new setting if it doesn't exist, updates if it does. Writing a
+  // secret or protected setting also requires setting_secret_manage.
   rpc Set(SetRequest) returns (SetResponse) {
     option (common.v1.method_permissions) = {
       permissions: ["setting_manage"]
@@ -286,13 +291,13 @@ service SettingsService {
     option (gnostic.openapi.v3.operation) = {
       operation_id: "setSetting"
       summary: "Create or update a setting"
-      description: "Creates or updates a setting value. If the setting exists, it is updated with the new value and timestamp. If it doesn't exist, a new setting is created."
+      description: "Creates or updates a setting value. If the setting exists, it is updated with the new value and timestamp. If it doesn't exist, a new setting is created. Writing a secret or protected setting (such as a partition's payment methods) also requires setting_secret_manage."
       tags: "Settings"
     };
   }
 
-  // Delete removes a setting and its value. Deleting a secret setting also
-  // requires setting_secret_manage.
+  // Delete removes a setting and its value. Deleting a secret or protected
+  // setting also requires setting_secret_manage.
   rpc Delete(DeleteRequest) returns (DeleteResponse) {
     option idempotency_level = IDEMPOTENT;
     option (common.v1.method_permissions) = {
@@ -301,7 +306,7 @@ service SettingsService {
     option (gnostic.openapi.v3.operation) = {
       operation_id: "deleteSetting"
       summary: "Delete a setting"
-      description: "Removes a setting and its value. Deleting a secret setting also requires setting_secret_manage."
+      description: "Removes a setting and its value. Deleting a secret or protected setting (such as a partition's payment methods) also requires setting_secret_manage."
       tags: "Settings"
     };
   }

@@ -17,7 +17,7 @@ paths:
         - Settings
         - settings.v1.SettingsService
       summary: Delete a setting
-      description: Removes a setting and its value. Deleting a secret setting also requires setting_secret_manage.
+      description: Removes a setting and its value. Deleting a secret or protected setting (such as a partition's payment methods) also requires setting_secret_manage.
       operationId: deleteSetting
       parameters:
         - name: Connect-Protocol-Version
@@ -271,7 +271,7 @@ paths:
         - Settings
         - settings.v1.SettingsService
       summary: Create or update a setting
-      description: Creates or updates a setting value. If the setting exists, it is updated with the new value and timestamp. If it doesn't exist, a new setting is created.
+      description: Creates or updates a setting value. If the setting exists, it is updated with the new value and timestamp. If it doesn't exist, a new setting is created. Writing a secret or protected setting (such as a partition's payment methods) also requires setting_secret_manage.
       operationId: setSetting
       parameters:
         - name: Connect-Protocol-Version
@@ -610,7 +610,8 @@ components:
           description: |-
             Store the value as a secret (requires setting_secret_manage). A setting
              that is already secret stays secret whatever this flag says, and
-             replacing its value also requires setting_secret_manage.
+             replacing its value also requires setting_secret_manage. The service
+             treats the credentials it knows as secret whatever this flag says.
       title: SetRequest
       additionalProperties: false
       description: SetRequest creates or updates a setting value.

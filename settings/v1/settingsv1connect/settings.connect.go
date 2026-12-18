@@ -117,10 +117,11 @@ type SettingsServiceClient interface {
 	// returned or matched.
 	Search(context.Context, *v11.SearchRequest) (SettingsServiceSearchClientStream, error)
 	// Set creates or updates a setting value.
-	// Creates a new setting if it doesn't exist, updates if it does.
+	// Creates a new setting if it doesn't exist, updates if it does. Writing a
+	// secret or protected setting also requires setting_secret_manage.
 	Set(context.Context, *v1.SetRequest) (*v1.SetResponse, error)
-	// Delete removes a setting and its value. Deleting a secret setting also
-	// requires setting_secret_manage.
+	// Delete removes a setting and its value. Deleting a secret or protected
+	// setting also requires setting_secret_manage.
 	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
 	// ResolveSecret returns a setting's plaintext value, decrypting it when it
 	// is secret. It is the only RPC that returns a secret value, and is meant
@@ -189,10 +190,11 @@ type SettingsServiceHandler interface {
 	// returned or matched.
 	Search(context.Context, *v11.SearchRequest, SettingsServiceSearchServerStream) error
 	// Set creates or updates a setting value.
-	// Creates a new setting if it doesn't exist, updates if it does.
+	// Creates a new setting if it doesn't exist, updates if it does. Writing a
+	// secret or protected setting also requires setting_secret_manage.
 	Set(context.Context, *v1.SetRequest) (*v1.SetResponse, error)
-	// Delete removes a setting and its value. Deleting a secret setting also
-	// requires setting_secret_manage.
+	// Delete removes a setting and its value. Deleting a secret or protected
+	// setting also requires setting_secret_manage.
 	Delete(context.Context, *v1.DeleteRequest) (*v1.DeleteResponse, error)
 	// ResolveSecret returns a setting's plaintext value, decrypting it when it
 	// is secret. It is the only RPC that returns a secret value, and is meant

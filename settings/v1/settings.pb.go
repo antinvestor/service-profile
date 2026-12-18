@@ -433,7 +433,8 @@ type SetRequest struct {
 	Value string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // New value for the setting
 	// Store the value as a secret (requires setting_secret_manage). A setting
 	// that is already secret stays secret whatever this flag says, and
-	// replacing its value also requires setting_secret_manage.
+	// replacing its value also requires setting_secret_manage. The service
+	// treats the credentials it knows as secret whatever this flag says.
 	Secret        bool `protobuf:"varint,3,opt,name=secret,proto3" json:"secret,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -765,7 +766,7 @@ const file_settings_v1_settings_proto_rawDesc = "" +
 	"\x14ResolveSecretRequest\x12.\n" +
 	"\x03key\x18\x01 \x01(\v2\x14.settings.v1.SettingB\x06\xbaH\x03\xc8\x01\x01R\x03key\"G\n" +
 	"\x15ResolveSecretResponse\x12.\n" +
-	"\x04data\x18\x01 \x01(\v2\x1a.settings.v1.SettingObjectR\x04data2\x84\x11\n" +
+	"\x04data\x18\x01 \x01(\v2\x1a.settings.v1.SettingObjectR\x04data2\xad\x12\n" +
 	"\x0fSettingsService\x12\xb7\x02\n" +
 	"\x03Get\x12\x17.settings.v1.GetRequest\x1a\x18.settings.v1.GetResponse\"\xfc\x01\xbaG\xe3\x01\n" +
 	"\bSettings\x12\x13Get a setting value\x1a\xb5\x01Retrieves a single setting value by its hierarchical key. The service returns the most specific matching setting based on the key hierarchy (instance-level > object-level > global).*\n" +
@@ -776,13 +777,13 @@ const file_settings_v1_settings_proto_rawDesc = "" +
 	"\fsetting_view\x90\x02\x010\x01\x12\x99\x02\n" +
 	"\x06Search\x12\x18.common.v1.SearchRequest\x1a\x1b.settings.v1.SearchResponse\"\xd5\x01\xbaG\xbc\x01\n" +
 	"\bSettings\x12\x0fSearch settings\x1a\x8e\x01Searches for settings matching specified criteria including full-text search on names and values, date range filtering, and custom properties.*\x0esearchSettings\x82\xb5\x18\x0e\n" +
-	"\fsetting_view\x90\x02\x010\x01\x12\xa1\x02\n" +
-	"\x03Set\x12\x17.settings.v1.SetRequest\x1a\x18.settings.v1.SetResponse\"\xe6\x01\xbaG\xce\x01\n" +
-	"\bSettings\x12\x1aCreate or update a setting\x1a\x99\x01Creates or updates a setting value. If the setting exists, it is updated with the new value and timestamp. If it doesn't exist, a new setting is created.*\n" +
+	"\fsetting_view\x90\x02\x010\x01\x12\x94\x03\n" +
+	"\x03Set\x12\x17.settings.v1.SetRequest\x1a\x18.settings.v1.SetResponse\"\xd9\x02\xbaG\xc1\x02\n" +
+	"\bSettings\x12\x1aCreate or update a setting\x1a\x8c\x02Creates or updates a setting value. If the setting exists, it is updated with the new value and timestamp. If it doesn't exist, a new setting is created. Writing a secret or protected setting (such as a partition's payment methods) also requires setting_secret_manage.*\n" +
 	"setSetting\x82\xb5\x18\x10\n" +
-	"\x0esetting_manage\x12\xeb\x01\n" +
-	"\x06Delete\x12\x1a.settings.v1.DeleteRequest\x1a\x1b.settings.v1.DeleteResponse\"\xa7\x01\xbaG\x8c\x01\n" +
-	"\bSettings\x12\x10Delete a setting\x1a_Removes a setting and its value. Deleting a secret setting also requires setting_secret_manage.*\rdeleteSetting\x82\xb5\x18\x10\n" +
+	"\x0esetting_manage\x12\xa1\x02\n" +
+	"\x06Delete\x12\x1a.settings.v1.DeleteRequest\x1a\x1b.settings.v1.DeleteResponse\"\xdd\x01\xbaG\xc2\x01\n" +
+	"\bSettings\x12\x10Delete a setting\x1a\x94\x01Removes a setting and its value. Deleting a secret or protected setting (such as a partition's payment methods) also requires setting_secret_manage.*\rdeleteSetting\x82\xb5\x18\x10\n" +
 	"\x0esetting_manage\x90\x02\x02\x12\xff\x02\n" +
 	"\rResolveSecret\x12!.settings.v1.ResolveSecretRequest\x1a\".settings.v1.ResolveSecretResponse\"\xa6\x02\xbaG\x86\x02\n" +
 	"\bSettings\x12#Resolve a setting's plaintext value\x1a\xc5\x01Returns a setting's value, decrypting it when it is secret. Service-to-service only: setting_secret_read is granted explicitly to the consuming integration's service account. Every call is audited.*\rresolveSecret\x82\xb5\x18\x15\n" +
