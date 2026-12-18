@@ -296,9 +296,7 @@ func (s *ProfileChangeSuite) TestProfileChangesNeedTheOwner() {
 		require.Len(t, roster.GetData(), 1)
 		rosterID := roster.GetData()[0].GetId()
 
-		// Created by the platform service: people cannot read relationship
-		// types under row-level tenancy yet (tracked separately).
-		rel, err := f.client.AddRelationship(f.as(ctx, f.service), &profilev1.AddRelationshipRequest{
+		rel, err := f.client.AddRelationship(f.as(ctx, f.victim), &profilev1.AddRelationshipRequest{
 			Id:     util.IDString(),
 			Parent: "Profile", ParentId: f.victim.profileID,
 			Child: "Profile", ChildId: util.IDString(), Type: profilev1.RelationshipType_MEMBER,
@@ -476,11 +474,10 @@ func assertRefused(t *testing.T, changes []refusedChange) {
 	}
 }
 
-// listRelationships lists p's relationships through the platform service:
-// people cannot read relationship types under row-level tenancy yet.
+// listRelationships lists p's relationships as p.
 func listRelationships(ctx context.Context, t *testing.T, f *changeFixture, p principal) []string {
 	t.Helper()
-	stream, err := f.client.ListRelationship(f.as(ctx, f.service), &profilev1.ListRelationshipRequest{
+	stream, err := f.client.ListRelationship(f.as(ctx, p), &profilev1.ListRelationshipRequest{
 		PeerName: "Profile", PeerId: p.profileID, Count: 50,
 	})
 	require.NoError(t, err)
@@ -683,7 +680,14 @@ func (f *changeFixture) selfServiceFlow(ctx context.Context, t *testing.T, me pr
 	_, err = f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: remaining[1].GetId()})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "the last contact was removed")
 
-	rel, err := f.client.AddRelationship(f.as(ctx, f.service), &profilev1.AddRelationshipRequest{
+	_, err = f.client.AddAddress(mctx, &profilev1.AddAddressRequest{
+		Id: me.profileID, Address: &profilev1.AddressObject{
+			Id: util.IDString(), Extra: "near the main market", Name: "home", Country: "KEN", City: "Nairobi",
+		},
+	})
+	require.NoError(t, err)
+
+	rel, err := f.client.AddRelationship(mctx, &profilev1.AddRelationshipRequest{
 		Id:     util.IDString(),
 		Parent: "Profile", ParentId: me.profileID,
 		Child: "Profile", ChildId: util.IDString(), Type: profilev1.RelationshipType_MEMBER,
