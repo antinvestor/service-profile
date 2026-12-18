@@ -66,6 +66,9 @@ const (
 	// ProfileServiceCheckVerificationProcedure is the procedure name of the ProfileService's
 	// CheckVerification RPC.
 	ProfileServiceCheckVerificationProcedure = "/profile.v1.ProfileService/CheckVerification"
+	// ProfileServiceReclaimContactProcedure is the procedure name of the ProfileService's
+	// ReclaimContact RPC.
+	ProfileServiceReclaimContactProcedure = "/profile.v1.ProfileService/ReclaimContact"
 	// ProfileServiceRemoveContactProcedure is the procedure name of the ProfileService's RemoveContact
 	// RPC.
 	ProfileServiceRemoveContactProcedure = "/profile.v1.ProfileService/RemoveContact"
@@ -97,6 +100,9 @@ const (
 	// ProfileServiceResolveAccountsProcedure is the procedure name of the ProfileService's
 	// ResolveAccounts RPC.
 	ProfileServiceResolveAccountsProcedure = "/profile.v1.ProfileService/ResolveAccounts"
+	// ProfileServiceEnsureBotProfileProcedure is the procedure name of the ProfileService's
+	// EnsureBotProfile RPC.
+	ProfileServiceEnsureBotProfileProcedure = "/profile.v1.ProfileService/EnsureBotProfile"
 )
 
 var (
@@ -189,6 +195,13 @@ var (
 			Procedure:  ProfileServiceCheckVerificationProcedure,
 		}
 	})
+	profileServiceReclaimContactSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_profile_v1_profile_proto.Services().ByName("ProfileService").Methods().ByName("ReclaimContact"),
+			Procedure:  ProfileServiceReclaimContactProcedure,
+		}
+	})
 	profileServiceRemoveContactSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -271,6 +284,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyNoSideEffects,
 		}
 	})
+	profileServiceEnsureBotProfileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v1.File_profile_v1_profile_proto.Services().ByName("ProfileService").Methods().ByName("EnsureBotProfile"),
+			Procedure:        ProfileServiceEnsureBotProfileProcedure,
+			IdempotencyLevel: connect.IdempotencyIdempotent,
+		}
+	})
 )
 
 // ProfileServiceClient is a client for the profile.v1.ProfileService service.
@@ -301,6 +322,16 @@ type ProfileServiceClient interface {
 	CreateContactVerification(context.Context, *v1.CreateContactVerificationRequest) (*v1.CreateContactVerificationResponse, error)
 	// CheckVerification verifies a contact using the provided code.
 	CheckVerification(context.Context, *v1.CheckVerificationRequest) (*v1.CheckVerificationResponse, error)
+	// ReclaimContact gives a contact back to the person who has just proven
+	// they control it, when its link to a profile was made before link
+	// sources were recorded and never proven. When the profile was created
+	// with the contact, or holds no other contact, the link is confirmed in
+	// place. Otherwise the contact was added later: it moves to a new profile
+	// for that person, and the profile it left is told through its other
+	// contacts. Either way the change is recorded as a
+	// profile.contact_reclaimed fact. Platform services only (the sign-in
+	// service, after a code it issued was checked).
+	ReclaimContact(context.Context, *v1.ReclaimContactRequest) (*v1.ReclaimContactResponse, error)
 	// RemoveContact removes a contact from a profile.
 	RemoveContact(context.Context, *v1.RemoveContactRequest) (*v1.RemoveContactResponse, error)
 	// SearchRoster searches a user's contact roster.
@@ -325,6 +356,12 @@ type ProfileServiceClient interface {
 	// them. Service-to-service only (account_resolve is bound to ROLE_SERVICE
 	// alone); unknown addresses are omitted from the response.
 	ResolveAccounts(context.Context, *v1.ResolveAccountsRequest) (*v1.ResolveAccountsResponse, error)
+	// EnsureBotProfile creates the bot profile a service account acts as,
+	// under the profile id tenancy holds for the account, and returns the
+	// existing one when it is already there. An id held by a profile that is
+	// not a bot is refused. Tenancy calls it from its client sync, so every
+	// service account has its bot profile without a migration.
+	EnsureBotProfile(context.Context, *v1.EnsureBotProfileRequest) (*v1.EnsureBotProfileResponse, error)
 }
 
 // NewProfileServiceClient constructs a client for the profile.v1.ProfileService service. Multiple
@@ -423,6 +460,16 @@ type ProfileServiceHandler interface {
 	CreateContactVerification(context.Context, *v1.CreateContactVerificationRequest) (*v1.CreateContactVerificationResponse, error)
 	// CheckVerification verifies a contact using the provided code.
 	CheckVerification(context.Context, *v1.CheckVerificationRequest) (*v1.CheckVerificationResponse, error)
+	// ReclaimContact gives a contact back to the person who has just proven
+	// they control it, when its link to a profile was made before link
+	// sources were recorded and never proven. When the profile was created
+	// with the contact, or holds no other contact, the link is confirmed in
+	// place. Otherwise the contact was added later: it moves to a new profile
+	// for that person, and the profile it left is told through its other
+	// contacts. Either way the change is recorded as a
+	// profile.contact_reclaimed fact. Platform services only (the sign-in
+	// service, after a code it issued was checked).
+	ReclaimContact(context.Context, *v1.ReclaimContactRequest) (*v1.ReclaimContactResponse, error)
 	// RemoveContact removes a contact from a profile.
 	RemoveContact(context.Context, *v1.RemoveContactRequest) (*v1.RemoveContactResponse, error)
 	// SearchRoster searches a user's contact roster.
@@ -447,6 +494,12 @@ type ProfileServiceHandler interface {
 	// them. Service-to-service only (account_resolve is bound to ROLE_SERVICE
 	// alone); unknown addresses are omitted from the response.
 	ResolveAccounts(context.Context, *v1.ResolveAccountsRequest) (*v1.ResolveAccountsResponse, error)
+	// EnsureBotProfile creates the bot profile a service account acts as,
+	// under the profile id tenancy holds for the account, and returns the
+	// existing one when it is already there. An id held by a profile that is
+	// not a bot is refused. Tenancy calls it from its client sync, so every
+	// service account has its bot profile without a migration.
+	EnsureBotProfile(context.Context, *v1.EnsureBotProfileRequest) (*v1.EnsureBotProfileResponse, error)
 }
 
 // RegisterProfileServiceHandler registers svc as the profile.v1.ProfileService implementation on
@@ -466,6 +519,7 @@ func RegisterProfileServiceHandler(server *connect.Server, svc ProfileServiceHan
 		connect.Method{Spec: profileServiceGetContactsSpec(), Handler: adapter.getContacts},
 		connect.Method{Spec: profileServiceCreateContactVerificationSpec(), Handler: adapter.createContactVerification},
 		connect.Method{Spec: profileServiceCheckVerificationSpec(), Handler: adapter.checkVerification},
+		connect.Method{Spec: profileServiceReclaimContactSpec(), Handler: adapter.reclaimContact},
 		connect.Method{Spec: profileServiceRemoveContactSpec(), Handler: adapter.removeContact},
 		connect.Method{Spec: profileServiceSearchRosterSpec(), Handler: adapter.searchRoster},
 		connect.Method{Spec: profileServiceAddRosterSpec(), Handler: adapter.addRoster},
@@ -477,6 +531,7 @@ func RegisterProfileServiceHandler(server *connect.Server, svc ProfileServiceHan
 		connect.Method{Spec: profileServiceGetByIDAndPartitionSpec(), Handler: adapter.getByIDAndPartition},
 		connect.Method{Spec: profileServicePropertyHistorySpec(), Handler: adapter.propertyHistory},
 		connect.Method{Spec: profileServiceResolveAccountsSpec(), Handler: adapter.resolveAccounts},
+		connect.Method{Spec: profileServiceEnsureBotProfileSpec(), Handler: adapter.ensureBotProfile},
 	)
 }
 
@@ -578,6 +633,10 @@ func (UnimplementedProfileServiceHandler) CheckVerification(context.Context, *v1
 	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.CheckVerification is not implemented")
 }
 
+func (UnimplementedProfileServiceHandler) ReclaimContact(context.Context, *v1.ReclaimContactRequest) (*v1.ReclaimContactResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.ReclaimContact is not implemented")
+}
+
 func (UnimplementedProfileServiceHandler) RemoveContact(context.Context, *v1.RemoveContactRequest) (*v1.RemoveContactResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.RemoveContact is not implemented")
 }
@@ -620,6 +679,10 @@ func (UnimplementedProfileServiceHandler) PropertyHistory(context.Context, *v1.P
 
 func (UnimplementedProfileServiceHandler) ResolveAccounts(context.Context, *v1.ResolveAccountsRequest) (*v1.ResolveAccountsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.ResolveAccounts is not implemented")
+}
+
+func (UnimplementedProfileServiceHandler) EnsureBotProfile(context.Context, *v1.EnsureBotProfileRequest) (*v1.EnsureBotProfileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.EnsureBotProfile is not implemented")
 }
 
 type profileServiceClient struct {
@@ -722,6 +785,14 @@ func (c *profileServiceClient) CheckVerification(ctx context.Context, req *v1.Ch
 	return &res, nil
 }
 
+func (c *profileServiceClient) ReclaimContact(ctx context.Context, req *v1.ReclaimContactRequest) (*v1.ReclaimContactResponse, error) {
+	var res v1.ReclaimContactResponse
+	if err := c.client.CallUnary(ctx, profileServiceReclaimContactSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
 func (c *profileServiceClient) RemoveContact(ctx context.Context, req *v1.RemoveContactRequest) (*v1.RemoveContactResponse, error) {
 	var res v1.RemoveContactResponse
 	if err := c.client.CallUnary(ctx, profileServiceRemoveContactSpec(), req, &res); err != nil {
@@ -805,6 +876,14 @@ func (c *profileServiceClient) PropertyHistory(ctx context.Context, req *v1.Prop
 func (c *profileServiceClient) ResolveAccounts(ctx context.Context, req *v1.ResolveAccountsRequest) (*v1.ResolveAccountsResponse, error) {
 	var res v1.ResolveAccountsResponse
 	if err := c.client.CallUnary(ctx, profileServiceResolveAccountsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *profileServiceClient) EnsureBotProfile(ctx context.Context, req *v1.EnsureBotProfileRequest) (*v1.EnsureBotProfileResponse, error) {
+	var res v1.EnsureBotProfileResponse
+	if err := c.client.CallUnary(ctx, profileServiceEnsureBotProfileSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -952,6 +1031,18 @@ func (h profileServiceHandler) checkVerification(ctx context.Context, _ connect.
 	return stream.Send(res)
 }
 
+func (h profileServiceHandler) reclaimContact(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReclaimContactRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReclaimContact(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
 func (h profileServiceHandler) removeContact(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
 	var req v1.RemoveContactRequest
 	if err := stream.Receive(&req); err != nil {
@@ -1070,6 +1161,18 @@ func (h profileServiceHandler) resolveAccounts(ctx context.Context, _ connect.Sp
 		return err
 	}
 	res, err := h.svc.ResolveAccounts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h profileServiceHandler) ensureBotProfile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.EnsureBotProfileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.EnsureBotProfile(ctx, &req)
 	if err != nil {
 		return err
 	}

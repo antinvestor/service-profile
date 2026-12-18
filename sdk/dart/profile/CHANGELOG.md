@@ -1,3 +1,11 @@
+## 2.3.0
+
+- `ReclaimContact` RPC (`contact_manage`, platform services only): gives a contact whose link was never proven to the person who has just checked a code sent to it.
+
+## 2.2.0
+
+- `EnsureBotProfile` RPC (`bot_profile_ensure`, granted to tenancy's service account only): creates a service account's bot profile under the given id, or returns the existing one.
+
 ## 2.1.0
 
 - `ProfileObject.handle`: a stable, unique handle for tagging and selecting a profile (e.g. `peter.bwire`, shown as `@peter.bwire`).
