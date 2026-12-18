@@ -143,13 +143,65 @@ func (cr *contactRepository) DelinkKeepingOne(ctx context.Context, contactID, pr
 	})
 }
 
+// LinkSourceBackfill counts the links BackfillLinkSources classified.
+type LinkSourceBackfill struct {
+	Verified int64
+	Service  int64
+	Legacy   int64
+}
+
+func (cr *contactRepository) BackfillLinkSources(ctx context.Context) (LinkSourceBackfill, error) {
+	var out LinkSourceBackfill
+	db := cr.Pool().DB(security.SkipTenancyChecksOnClaims(ctx), false)
+	linkedUnknown := "profile_id IS NOT NULL AND profile_id <> '' AND (link_source IS NULL OR link_source = '') " +
+		"AND deleted_at IS NULL"
+
+	// A contact whose code was checked: sign-up by code, or a person's
+	// verified contact.
+	res := db.Table("contacts").Where(linkedUnknown+" AND verification_id IS NOT NULL AND verification_id <> ''").
+		Update("link_source", models.ContactLinkedAfterVerification)
+	if res.Error != nil {
+		return out, res.Error
+	}
+	out.Verified = res.RowsAffected
+
+	// The contact an identity-provider sign-in created with its profile:
+	// the profile records the provider in src at creation and was never
+	// given another src, and it holds no other contact. (Contact ids, and
+	// so their creation times, derive from the contact, not from when it
+	// was written, so the single contact is what identifies it.)
+	res = db.Exec(`UPDATE contacts SET link_source = ?
+WHERE `+linkedUnknown+` AND EXISTS (
+  SELECT 1 FROM profiles p
+  WHERE p.id = contacts.profile_id
+    AND coalesce(p.properties->>'src', '') NOT IN ('', 'direct')
+    AND NOT EXISTS (SELECT 1 FROM property_entries pe WHERE pe.profile_id = p.id AND pe.key = 'src')
+    AND (SELECT count(*) FROM contacts o WHERE o.profile_id = p.id AND o.deleted_at IS NULL) = 1)`,
+		models.ContactLinkedByService)
+	if res.Error != nil {
+		return out, res.Error
+	}
+	out.Service = res.RowsAffected
+
+	res = db.Table("contacts").Where(linkedUnknown).Update("link_source", models.ContactLinkedBeforeSources)
+	if res.Error != nil {
+		return out, res.Error
+	}
+	out.Legacy = res.RowsAffected
+	return out, nil
+}
+
 // unlinked matches a contact linked to no profile.
 const unlinked = "(profile_id IS NULL OR profile_id = '') AND deleted_at IS NULL"
 
 func (cr *contactRepository) SetPending(ctx context.Context, contactID, profileID string) (bool, error) {
 	res := cr.Pool().DB(ctx, false).Table("contacts").
 		Where("id = ? AND "+unlinked, contactID).
-		Updates(map[string]any{"pending_profile_id": profileID, "modified_at": time.Now().UTC()})
+		Updates(map[string]any{
+			"pending_profile_id": profileID,
+			"link_source":        models.ContactLinkPending,
+			"modified_at":        time.Now().UTC(),
+		})
 	return res.RowsAffected == 1, res.Error
 }
 

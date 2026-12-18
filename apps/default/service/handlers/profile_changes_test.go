@@ -44,6 +44,7 @@ import (
 	"github.com/antinvestor/service-profile/apps/default/service/authz"
 	"github.com/antinvestor/service-profile/apps/default/service/handlers"
 	"github.com/antinvestor/service-profile/apps/default/service/models"
+	"github.com/antinvestor/service-profile/apps/default/service/repository"
 	"github.com/antinvestor/service-profile/apps/default/tests"
 )
 
@@ -883,6 +884,15 @@ func (s *ProfileChangeSuite) TestSelfServiceCodesAreShortLived() {
 		require.NoError(t, err)
 		f.waitForVerification(ctx, sent.GetId())
 		assert.Greater(t, time.Until(f.storedVerification(ctx, sent.GetId()).ExpiresAt), time.Hour)
+
+		// A code the person asks for on a contact of theirs is short too.
+		own, err := f.client.CreateContactVerification(f.as(ctx, f.victim),
+			&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, own.GetId())
+		ownLifetime := time.Until(f.storedVerification(ctx, own.GetId()).ExpiresAt)
+		assert.Positive(t, ownLifetime)
+		assert.LessOrEqual(t, ownLifetime, 15*time.Minute)
 	})
 }
 
@@ -1128,5 +1138,149 @@ func (s *ProfileChangeSuite) TestContactsLinkOnlyAfterVerification() {
 					c.GetExtra().AsMap()[models.ContactLinkSourceKey], c.GetDetail())
 			}
 		})
+	})
+}
+
+// TestLinkSourceIsSetByTheServerOnly: a person cannot choose how their
+// contact is reported as linked by sending link_source in its extras.
+func (s *ProfileChangeSuite) TestLinkSourceIsSetByTheServerOnly() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		vctx := f.as(ctx, f.victim)
+
+		detail := randomEmail("claimed")
+		extras, err := structpb.NewStruct(map[string]any{models.ContactLinkSourceKey: models.ContactLinkedByService})
+		require.NoError(t, err)
+		added, err := f.client.AddContact(vctx, &profilev1.AddContactRequest{
+			Id: f.victim.profileID, Contact: detail, Extras: extras,
+		})
+		require.NoError(t, err)
+		contactID := f.unlinkedContactID(ctx, detail)
+		stored := f.storedContact(ctx, contactID)
+		assert.Equal(t, models.ContactLinkPending, stored.LinkSource)
+		assert.NotContains(t, stored.Properties, models.ContactLinkSourceKey)
+
+		f.waitForVerification(ctx, added.GetVerificationId())
+		code := f.storedVerification(ctx, added.GetVerificationId()).Code
+		checked, err := f.client.CheckVerification(vctx, &profilev1.CheckVerificationRequest{
+			Id: added.GetVerificationId(), Code: code,
+		})
+		require.NoError(t, err)
+		require.True(t, checked.GetSuccess())
+		f.waitForLink(ctx, detail, f.victim.profileID)
+		for _, c := range f.victimProfile(ctx).GetContacts() {
+			if c.GetId() == contactID {
+				assert.Equal(
+					t,
+					models.ContactLinkedAfterVerification,
+					c.GetExtra().AsMap()[models.ContactLinkSourceKey],
+				)
+			}
+		}
+	})
+}
+
+// TestOthersCannotUseUpAContactsCodes: another person trying someone's
+// contact again and again does not use up its code quota.
+func (s *ProfileChangeSuite) TestOthersCannotUseUpAContactsCodes() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		target := f.victimContacts[0]
+		contactID := f.contactID(ctx, target)
+
+		created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("other"),
+		})
+		require.NoError(t, err)
+		other := f.addPerson(ctx, created.GetData().GetId(), f.homeTenant, f.homePart, "")
+		for range 12 {
+			_, err = f.client.AddContact(f.as(ctx, other), &profilev1.AddContactRequest{
+				Id: other.profileID, Contact: target,
+			})
+			require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+			_, err = f.client.CreateContactVerification(f.as(ctx, other),
+				&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		}
+
+		for range 3 {
+			_, err = f.client.CreateContactVerification(f.as(ctx, f.victim),
+				&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+			require.NoError(t, err, "the owner's code quota was used up by someone else")
+		}
+	})
+}
+
+// TestLinkSourceBackfill: links made before sources were recorded become
+// verified when their code was checked, service when an identity-provider
+// sign-in created them with the profile, and legacy otherwise. It changes
+// nothing on a second run.
+func (s *ProfileChangeSuite) TestLinkSourceBackfill() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		dbPool := f.svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+		db := dbPool.DB(tenancy.WithSkipEnforcement(ctx), false)
+
+		create := func(prefix, src string) (string, string) {
+			props, err := structpb.NewStruct(map[string]any{"src": src})
+			require.NoError(t, err)
+			created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+				Type: profilev1.ProfileType_PERSON, Contact: randomEmail(prefix), Properties: props,
+			})
+			require.NoError(t, err)
+			return created.GetData().GetId(), created.GetData().GetContacts()[0].GetId()
+		}
+		_, codeChecked := create("code", "direct")
+		_, provider := create("provider", "google")
+		changedSrcProfile, changedSrc := create("changed", "google")
+		_, plain := create("plain", "direct")
+		twoContactsProfile, firstOfTwo := create("two", "google")
+		second := randomEmail("second")
+		_, err := f.client.AddContact(
+			f.as(ctx, f.service),
+			&profilev1.AddContactRequest{Id: twoContactsProfile, Contact: second},
+		)
+		require.NoError(t, err)
+		got, err := f.client.GetByContact(f.as(ctx, f.service), &profilev1.GetByContactRequest{Contact: second})
+		require.NoError(t, err)
+		secondOfTwo := ""
+		for _, c := range got.GetData().GetContacts() {
+			if c.GetDetail() == second {
+				secondOfTwo = c.GetId()
+			}
+		}
+		ids := []string{codeChecked, provider, changedSrc, plain, firstOfTwo, secondOfTwo}
+
+		// Make them look like links from before sources were recorded.
+		require.NoError(t, db.Exec("UPDATE contacts SET link_source = '' WHERE id IN ?", ids).Error)
+		require.NoError(t, db.Exec("UPDATE contacts SET verification_id = ? WHERE id = ?",
+			util.IDString(), codeChecked).Error)
+		_, err = f.client.Update(f.as(ctx, f.service), &profilev1.UpdateRequest{
+			Id: changedSrcProfile, Properties: props(t, map[string]any{"src": "google"}),
+		})
+		require.NoError(t, err)
+
+		contacts := repository.NewContactRepository(ctx, dbPool, f.svc.WorkManager())
+		counts, err := contacts.BackfillLinkSources(ctx)
+		require.NoError(t, err)
+		assert.GreaterOrEqual(t, counts.Verified, int64(1))
+		assert.GreaterOrEqual(t, counts.Service, int64(1))
+		assert.GreaterOrEqual(t, counts.Legacy, int64(4))
+
+		assert.Equal(t, models.ContactLinkedAfterVerification, f.storedContact(ctx, codeChecked).LinkSource)
+		assert.Equal(t, models.ContactLinkedByService, f.storedContact(ctx, provider).LinkSource)
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, changedSrc).LinkSource,
+			"a profile whose src was changed later is not trusted as a provider sign-in")
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, plain).LinkSource)
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, firstOfTwo).LinkSource,
+			"a provider profile holding more contacts cannot tell which one the sign-in created")
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, secondOfTwo).LinkSource)
+
+		again, err := contacts.BackfillLinkSources(ctx)
+		require.NoError(t, err)
+		assert.Equal(t, repository.LinkSourceBackfill{}, again)
 	})
 }

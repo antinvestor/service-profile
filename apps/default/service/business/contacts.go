@@ -213,7 +213,7 @@ func (cb *contactBusiness) UpdateContact(
 		contact.PendingProfileID = ""
 	}
 
-	contact.Properties = contact.Properties.Update(extra)
+	contact.Properties = contact.Properties.Update(withoutReservedKeys(extra))
 
 	_, err = cb.contactRepository.Update(ctx, contact, "profile_id", "link_source", "pending_profile_id", "properties")
 	if err != nil {
@@ -252,7 +252,8 @@ func (cb *contactBusiness) MarkPending(
 	profileID string,
 ) (*models.Contact, error) {
 	contact.PendingProfileID = profileID
-	if _, err := cb.contactRepository.Update(ctx, contact, "pending_profile_id"); err != nil {
+	contact.LinkSource = models.ContactLinkPending
+	if _, err := cb.contactRepository.Update(ctx, contact, "pending_profile_id", "link_source"); err != nil {
 		return nil, err
 	}
 	return contact, nil
@@ -287,10 +288,25 @@ func (cb *contactBusiness) AddPending(
 			return nil, connect.NewError(connect.CodeAlreadyExists, "the contact is already registered")
 		}
 		contact.PendingProfileID = profileID
+		contact.LinkSource = models.ContactLinkPending
 		return contact, nil
 	default:
 		return nil, connect.NewError(connect.CodeAlreadyExists, "the contact is already registered")
 	}
+}
+
+// withoutReservedKeys drops keys only the server sets from caller extras.
+func withoutReservedKeys(extra data.JSONMap) data.JSONMap {
+	if extra == nil {
+		return nil
+	}
+	clean := data.JSONMap{}
+	for k, v := range extra {
+		if k != models.ContactLinkSourceKey {
+			clean[k] = v
+		}
+	}
+	return clean
 }
 
 func (cb *contactBusiness) CreateContact(
@@ -298,6 +314,7 @@ func (cb *contactBusiness) CreateContact(
 	detail string,
 	extra data.JSONMap,
 ) (*models.Contact, error) {
+	extra = withoutReservedKeys(extra)
 	normalizedDetail := Normalize(ctx, detail)
 
 	contactType, err := ContactTypeFromDetail(ctx, normalizedDetail)
@@ -434,28 +451,24 @@ func (cb *contactBusiness) TakeCodeRequest(ctx context.Context, contactID string
 	now := time.Now().UTC()
 	quarter := now.Truncate(codeRequestShortWindow)
 	day := now.Truncate(codeRequestDayWindow)
-	limits := []struct {
-		key   string
-		limit int
-		end   time.Time
-	}{
-		{"contact:" + contactID + ":15m:" + quarter.Format(time.RFC3339), cb.cfg.VerificationRequestsPerContact15m,
-			quarter.Add(codeRequestShortWindow)},
-		{"contact:" + contactID + ":day:" + day.Format(time.DateOnly), cb.cfg.VerificationRequestsPerContactDay,
-			day.Add(codeRequestDayWindow)},
-		{"person:" + person + ":15m:" + quarter.Format(time.RFC3339), cb.cfg.VerificationRequestsPerPerson15m,
-			quarter.Add(codeRequestShortWindow)},
-		{"person:" + person + ":day:" + day.Format(time.DateOnly), cb.cfg.VerificationRequestsPerPersonDay,
-			day.Add(codeRequestDayWindow)},
+	// Person limits first: they are the ones a third party cannot use up
+	// for someone else.
+	limits := []repository.RequestLimit{
+		{Key: "person:" + person + ":15m:" + quarter.Format(time.RFC3339),
+			Limit: cb.cfg.VerificationRequestsPerPerson15m, WindowEnd: quarter.Add(codeRequestShortWindow)},
+		{Key: "person:" + person + ":day:" + day.Format(time.DateOnly),
+			Limit: cb.cfg.VerificationRequestsPerPersonDay, WindowEnd: day.Add(codeRequestDayWindow)},
+		{Key: "contact:" + contactID + ":15m:" + quarter.Format(time.RFC3339),
+			Limit: cb.cfg.VerificationRequestsPerContact15m, WindowEnd: quarter.Add(codeRequestShortWindow)},
+		{Key: "contact:" + contactID + ":day:" + day.Format(time.DateOnly),
+			Limit: cb.cfg.VerificationRequestsPerContactDay, WindowEnd: day.Add(codeRequestDayWindow)},
 	}
-	for _, l := range limits {
-		counted, err := cb.verificationRepository.TakeRequest(ctx, l.key, l.limit, l.end)
-		if err != nil {
-			return err
-		}
-		if !counted {
-			return connect.NewError(connect.CodeResourceExhausted, msgTooManyCodes)
-		}
+	counted, err := cb.verificationRepository.TakeRequests(ctx, limits)
+	if err != nil {
+		return err
+	}
+	if !counted {
+		return connect.NewError(connect.CodeResourceExhausted, msgTooManyCodes)
 	}
 	return nil
 }

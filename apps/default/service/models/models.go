@@ -119,8 +119,12 @@ const (
 	// ContactLinkedAfterVerification: a person added it and then checked a
 	// code sent to it.
 	ContactLinkedAfterVerification = "verified"
-	// ContactLinkedBeforeSources is reported for a link made before the
-	// source was recorded.
+	// ContactLinkPending: a person added the contact and it waits for a
+	// code to be checked; the contact is linked to no profile yet.
+	ContactLinkPending = "pending"
+	// ContactLinkedBeforeSources marks a link made before the source was
+	// recorded (set by the setup backfill, or reported while it has not
+	// run).
 	ContactLinkedBeforeSources = "legacy"
 	// ContactLinkSourceKey names the link source in ContactObject.extra.
 	ContactLinkSourceKey = "link_source"

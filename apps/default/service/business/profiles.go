@@ -757,13 +757,6 @@ func (pb *profileBusiness) AddContact(
 		}
 	}
 
-	// The code this sends counts against the request limits before
-	// anything is written.
-	if err := pb.contactBusiness.TakeCodeRequest(ctx,
-		pb.contactBusiness.ContactIDForDetail(ctx, request.GetContact())); err != nil {
-		return nil, "", err
-	}
-
 	extrasMap := data.JSONMap{}
 
 	if !LinksContactsAtOnce(ctx) {
@@ -807,6 +800,22 @@ func (pb *profileBusiness) addPendingContact(
 	detail string,
 	extra data.JSONMap,
 ) (*profilev1.ProfileObject, string, error) {
+	// Refuse a contact that belongs to someone before counting the request,
+	// so nobody can use up another person's code quota.
+	existing, err := pb.contactBusiness.GetByDetail(ctx, detail)
+	if err != nil && !frame.ErrorIsNotFound(err) {
+		return nil, "", err
+	}
+	if len(existing) > 0 && existing[0].ProfileID != "" {
+		if existing[0].ProfileID == profile.GetId() {
+			return profile, "", nil
+		}
+		return nil, "", connect.NewError(connect.CodeAlreadyExists, "the contact is already registered")
+	}
+	if err = pb.contactBusiness.TakeCodeRequest(ctx, pb.contactBusiness.ContactIDForDetail(ctx, detail)); err != nil {
+		return nil, "", err
+	}
+
 	contact, err := pb.contactBusiness.AddPending(ctx, detail, profile.GetId(), extra)
 	if err != nil {
 		return nil, "", err
