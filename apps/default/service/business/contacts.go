@@ -288,7 +288,7 @@ func (cb *contactBusiness) VerifyContact(
 	logger := util.Log(ctx).WithField("contact_id", contact.GetID())
 
 	if durationToExpiry == 0 {
-		durationToExpiry = time.Duration(cb.cfg.VerificationPinExpiryTimeInSec)
+		durationToExpiry = time.Duration(cb.cfg.VerificationPinExpiryTimeInSec) * time.Second
 	}
 
 	expiryTime := time.Now().Add(durationToExpiry)

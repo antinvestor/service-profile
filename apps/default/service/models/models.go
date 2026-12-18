@@ -257,9 +257,13 @@ type Relationship struct {
 func (r *Relationship) ToAPI() *profilev1.RelationshipObject {
 	// Safe conversion from uint to int32
 	var relationshipTypeValue int32
-	if r.RelationshipType.UID <= uint(math.MaxInt32) {
+	switch {
+	case r.RelationshipType == nil:
+		// The type row was not loaded; report the zero type rather than fail.
+		relationshipTypeValue = 0
+	case r.RelationshipType.UID <= uint(math.MaxInt32):
 		relationshipTypeValue = int32(r.RelationshipType.UID) // #nosec G115 -- bounds checked above
-	} else {
+	default:
 		relationshipTypeValue = math.MaxInt32
 	}
 

@@ -62,6 +62,7 @@ func internalServiceClaims(ctx context.Context, tenantID, partitionID, subject s
 		TenantID:    tenantID,
 		PartitionID: partitionID,
 		Roles:       []string{security.ConstantSystemInternalRole},
+		Ext:         map[string]any{"service_account_id": "sa-" + subject},
 	}
 	claims.Subject = subject
 	return claims.ClaimsToContext(ctx)

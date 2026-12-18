@@ -14,13 +14,10 @@ import (
 	"github.com/antinvestor/common/audit"
 	apis "github.com/antinvestor/common/v3"
 	"github.com/antinvestor/common/v3/connection"
-	"github.com/antinvestor/common/v3/permissions"
 	"github.com/antinvestor/common/v3/servicecatalog"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/config"
 	"github.com/pitabwire/frame/v3/datastore"
-	"github.com/pitabwire/frame/v3/security/authorizer"
-	connectInterceptors "github.com/pitabwire/frame/v3/security/interceptors/connect"
 	securityhttp "github.com/pitabwire/frame/v3/security/interceptors/httptor"
 	"github.com/pitabwire/frame/v3/setup"
 	"github.com/pitabwire/util"
@@ -28,7 +25,6 @@ import (
 
 	aconfig "github.com/antinvestor/service-profile/apps/default/config"
 	"github.com/antinvestor/service-profile/apps/default/service/accounts"
-	"github.com/antinvestor/service-profile/apps/default/service/authz"
 	"github.com/antinvestor/service-profile/apps/default/service/business"
 	"github.com/antinvestor/service-profile/apps/default/service/events"
 	"github.com/antinvestor/service-profile/apps/default/service/handlers"
@@ -285,33 +281,6 @@ func setupConnectServer(ctx context.Context, svc *frame.Service, dek *aconfig.DE
 	authenticator := securityMan.GetAuthenticator(ctx)
 
 	auth := securityMan.GetAuthorizer(ctx)
-	tenancyAccessChecker := authorizer.NewTenancyAccessChecker(auth, authz.NamespaceTenancyAccess)
-	tenancyAccessInterceptor := connectInterceptors.NewTenancyAccessInterceptor(
-		tenancyAccessChecker,
-	)
-
-	// Build procedure map from proto annotations and exclude self-bypass RPCs.
-	sd := profilepb.File_profile_v1_profile_proto.Services().ByName("ProfileService")
-	procMap := permissions.BuildProcedureMap(sd)
-
-	// Exclude self-bypass RPCs from auto-enforcement.
-	// These are checked manually in handlers with self-bypass logic.
-	delete(procMap, "/profile.v1.ProfileService/GetById")
-	delete(procMap, "/profile.v1.ProfileService/Update")
-	delete(procMap, "/profile.v1.ProfileService/AddAddress")
-	delete(procMap, "/profile.v1.ProfileService/AddContact")
-	delete(procMap, "/profile.v1.ProfileService/RemoveContact")
-	delete(procMap, "/profile.v1.ProfileService/SearchRoster")
-	delete(procMap, "/profile.v1.ProfileService/AddRelationship")
-	delete(procMap, "/profile.v1.ProfileService/ListRelationship")
-	// ResolveAccounts checks account_resolve (service role only) itself.
-	delete(procMap, "/profile.v1.ProfileService/ResolveAccounts")
-
-	functionChecker := authorizer.NewFunctionChecker(auth, permissions.ForService(sd).Namespace)
-	functionAccessInterceptor := connectInterceptors.NewFunctionAccessInterceptor(
-		functionChecker,
-		procMap,
-	)
 
 	// Audit interceptor — sends entries to audit service if configured.
 	profileCfg, _ := svc.Config().(*aconfig.ProfileConfig)
@@ -333,13 +302,8 @@ func setupConnectServer(ctx context.Context, svc *frame.Service, dek *aconfig.DE
 		auditInterceptor = audit.NewInterceptor("service_profile", nil)
 	}
 
-	defaultInterceptorList, err := connectInterceptors.DefaultList(
-		ctx,
-		authenticator,
-		tenancyAccessInterceptor,
-		functionAccessInterceptor,
-		auditInterceptor,
-	)
+	defaultInterceptorList, functionChecker, err := handlers.NewServerInterceptors(
+		ctx, authenticator, auth, auditInterceptor)
 	if err != nil {
 		util.Log(ctx).WithError(err).Fatal("main -- Could not create default interceptors")
 	}

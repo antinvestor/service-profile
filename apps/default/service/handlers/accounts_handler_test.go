@@ -111,11 +111,11 @@ func (s *AccountsHandlerSuite) TestResolveAccountsIsServiceOnly() {
 		require.Len(t, own.GetData().GetAccounts(), 1)
 		assert.Equal(t, address, own.GetData().GetAccounts()[0].GetAddress())
 
-		// Another user of the tenancy holding profile_view (a viewer) reads
+		// Another user of the tenancy holding profile_view (an admin) reads
 		// the profile without its accounts.
 		viewerID := "viewer-" + util.RandomAlphaNumericString(6)
 		viewerCtx := s.WithAuthClaims(ctx, tenantID, partitionID, viewerID)
-		s.SeedTenantRole(viewerCtx, svc, tenantID, partitionID, viewerID, authz.RoleViewer)
+		s.SeedTenantRole(viewerCtx, svc, tenantID, partitionID, viewerID, authz.RoleAdmin)
 		viewed, err := server.GetById(viewerCtx, &profilev1.GetByIdRequest{Id: profile.GetId()})
 		require.NoError(t, err)
 		assert.Empty(t, viewed.GetData().GetAccounts())

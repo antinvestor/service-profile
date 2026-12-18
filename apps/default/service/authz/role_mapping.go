@@ -14,7 +14,10 @@ const (
 	PermissionProfileUpdate       = "profile_update"
 	PermissionProfilesMerge       = "profile_merge"
 	PermissionContactsManage      = "contact_manage"
+	PermissionRosterView          = "roster_view"
 	PermissionRosterManage        = "roster_manage"
+	PermissionAddressManage       = "address_manage"
+	PermissionRelationshipsView   = "relationship_view"
 	PermissionRelationshipsManage = "relationship_manage"
 	// PermissionAccountResolve maps chain addresses to profiles. It is bound
 	// to the service role only.
@@ -36,33 +39,31 @@ func GrantedRelation(permission string) string {
 	return "granted_" + permission
 }
 
-// RolePermissions returns the permissions granted by each role.
+// RolePermissions returns the permissions granted by each role. A person
+// changes their own profile, contacts and addresses through the self-service
+// paths, so no human role holds profile_update, profile_merge,
+// contact_manage or address_manage: those are for platform services.
 func RolePermissions() map[string][]string {
+	partitionAdmin := []string{
+		PermissionProfileView, PermissionProfileCreate,
+		PermissionRosterView, PermissionRosterManage,
+		PermissionRelationshipsView, PermissionRelationshipsManage,
+	}
 	return map[string][]string{
-		RoleOwner: {
-			PermissionProfileView, PermissionProfileCreate, PermissionProfileUpdate,
-			PermissionProfilesMerge, PermissionContactsManage, PermissionRosterManage,
-			PermissionRelationshipsManage,
-		},
-		RoleAdmin: {
-			PermissionProfileView, PermissionProfileCreate, PermissionProfileUpdate,
-			PermissionProfilesMerge, PermissionContactsManage, PermissionRosterManage,
-			PermissionRelationshipsManage,
-		},
+		RoleOwner: partitionAdmin,
+		RoleAdmin: partitionAdmin,
 		RoleOperator: {
-			PermissionProfileView, PermissionProfileCreate, PermissionProfileUpdate,
-			PermissionContactsManage, PermissionRosterManage,
+			PermissionRosterView, PermissionRosterManage, PermissionRelationshipsView,
 		},
 		RoleViewer: {
-			PermissionProfileView,
+			PermissionRosterView, PermissionRelationshipsView,
 		},
-		RoleMember: {
-			PermissionProfileView,
-		},
+		RoleMember: {},
 		RoleService: {
 			PermissionProfileView, PermissionProfileCreate, PermissionProfileUpdate,
-			PermissionProfilesMerge, PermissionContactsManage, PermissionRosterManage,
-			PermissionRelationshipsManage, PermissionAccountResolve,
+			PermissionProfilesMerge, PermissionContactsManage,
+			PermissionRosterView, PermissionRosterManage, PermissionAddressManage,
+			PermissionRelationshipsView, PermissionRelationshipsManage, PermissionAccountResolve,
 		},
 	}
 }

@@ -22,6 +22,7 @@ const (
 )
 
 type RelationshipBusiness interface {
+	GetByID(ctx context.Context, relationshipID string) (*models.Relationship, error)
 	ListRelationships(
 		ctx context.Context,
 		request *profilev1.ListRelationshipRequest,
@@ -56,6 +57,17 @@ func NewRelationshipBusiness(
 type relationshipBusiness struct {
 	profileBusiness  ProfileBusiness
 	relationshipRepo repository.RelationshipRepository
+}
+
+func (rb *relationshipBusiness) GetByID(ctx context.Context, relationshipID string) (*models.Relationship, error) {
+	relationship, err := rb.relationshipRepo.GetByID(ctx, relationshipID)
+	if err != nil {
+		if data.ErrorIsNoRows(err) {
+			return nil, connect.NewError(connect.CodeNotFound, "relationship not found")
+		}
+		return nil, err
+	}
+	return relationship, nil
 }
 
 func (rb *relationshipBusiness) ListRelationships(
