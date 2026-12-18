@@ -84,9 +84,11 @@ type ProfileBusiness interface {
 		ids []string,
 	) (found []*profilev1.ContactObject, missing []string, err error)
 
+	// RemoveContact unlinks contactID from profileID. A profile keeps at
+	// least one contact, so it can still be signed in to.
 	RemoveContact(
 		ctx context.Context,
-		contact *profilev1.RemoveContactRequest,
+		profileID, contactID string,
 	) (*profilev1.ProfileObject, error)
 
 	GetContactByID(ctx context.Context, contactID string) (*profilev1.ContactObject, error)
@@ -770,8 +772,29 @@ func (pb *profileBusiness) AddContact(
 
 func (pb *profileBusiness) RemoveContact(
 	ctx context.Context,
-	request *profilev1.RemoveContactRequest) (*profilev1.ProfileObject, error) {
-	return pb.GetByID(ctx, request.GetId())
+	profileID, contactID string,
+) (*profilev1.ProfileObject, error) {
+	contacts, err := pb.contactBusiness.GetByProfile(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	linked := false
+	for _, c := range contacts {
+		if c.GetID() == contactID {
+			linked = true
+			break
+		}
+	}
+	if !linked {
+		return nil, connect.NewError(connect.CodeNotFound, ErrContactNotFound.Error()).WithCause(ErrContactNotFound)
+	}
+	if len(contacts) == 1 {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, "a profile must keep at least one contact")
+	}
+	if _, err = pb.contactBusiness.RemoveContact(ctx, contactID, profileID); err != nil {
+		return nil, err
+	}
+	return pb.GetByID(ctx, profileID)
 }
 
 func (pb *profileBusiness) GetContactByID(

@@ -265,6 +265,11 @@ func (ps *ProfileServer) Merge(
 	ctx context.Context,
 	request *profilev1.MergeRequest,
 ) (*profilev1.MergeResponse, error) {
+	// A merge moves one person's accounts to another profile, so only
+	// platform services may run it.
+	if err := authorizePlatformService(ctx); err != nil {
+		return nil, err
+	}
 	profileObj, err := ps.profileBusiness.MergeProfile(ctx, request)
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
@@ -277,6 +282,9 @@ func (ps *ProfileServer) Create(
 	ctx context.Context,
 	request *profilev1.CreateRequest,
 ) (*profilev1.CreateResponse, error) {
+	if err := ps.authorizeProfileCreate(ctx, request.GetContact()); err != nil {
+		return nil, err
+	}
 	profileObj, err := ps.profileBusiness.CreateProfile(ctx, request)
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
@@ -293,10 +301,8 @@ func (ps *ProfileServer) Update(
 	ctx context.Context,
 	request *profilev1.UpdateRequest,
 ) (*profilev1.UpdateResponse, error) {
-	if !business.IsSelf(ctx, request.GetId()) {
-		if err := ps.checker.Check(ctx, "profile_update"); err != nil {
-			return nil, authorizer.ToConnectError(err)
-		}
+	if err := ps.authorizeProfileChange(ctx, request.GetId(), authz.PermissionProfileUpdate); err != nil {
+		return nil, err
 	}
 
 	selfCtx := business.SelfAccessContext(ctx, request.GetId())
@@ -368,10 +374,8 @@ func (ps *ProfileServer) AddAddress(
 	ctx context.Context,
 	request *profilev1.AddAddressRequest,
 ) (*profilev1.AddAddressResponse, error) {
-	if !business.IsSelf(ctx, request.GetId()) {
-		if err := ps.checker.Check(ctx, "contact_manage"); err != nil {
-			return nil, authorizer.ToConnectError(err)
-		}
+	if err := ps.authorizeProfileChange(ctx, request.GetId(), authz.PermissionAddressManage); err != nil {
+		return nil, err
 	}
 
 	profileObj, err := ps.profileBusiness.AddAddress(ctx, request)
@@ -395,10 +399,12 @@ func (ps *ProfileServer) AddContact(
 	ctx context.Context,
 	request *profilev1.AddContactRequest,
 ) (*profilev1.AddContactResponse, error) {
-	if !business.IsSelf(ctx, request.GetId()) {
-		if err := ps.checker.Check(ctx, "contact_manage"); err != nil {
-			return nil, authorizer.ToConnectError(err)
-		}
+	// A person who names no profile is adding a contact to their own.
+	if request.GetId() == "" && !business.IsPlatformService(ctx) {
+		request.Id = subjectOf(ctx)
+	}
+	if err := ps.authorizeProfileChange(ctx, request.GetId(), authz.PermissionContactsManage); err != nil {
+		return nil, err
 	}
 
 	profileObj, verificationID, err := ps.profileBusiness.AddContact(ctx, request)
@@ -422,8 +428,8 @@ func (ps *ProfileServer) CreateContact(
 	ctx context.Context,
 	request *profilev1.CreateContactRequest,
 ) (*profilev1.CreateContactResponse, error) {
-	if err := ps.checker.Check(ctx, "contact_manage"); err != nil {
-		return nil, authorizer.ToConnectError(err)
+	if err := ps.authorizeContactCreate(ctx); err != nil {
+		return nil, err
 	}
 	createReq := request
 
@@ -466,22 +472,30 @@ func (ps *ProfileServer) GetContacts(
 	ctx context.Context,
 	request *profilev1.GetContactsRequest,
 ) (*profilev1.GetContactsResponse, error) {
-	if err := ps.checker.Check(ctx, "contact_manage"); err != nil {
-		return nil, authorizer.ToConnectError(err)
+	ids, refused, err := ps.readableContactIDs(ctx, request.GetIds())
+	if err != nil {
+		return nil, err
 	}
-	found, missing, err := ps.profileBusiness.GetContacts(ctx, request.GetIds())
+	if len(ids) == 0 && len(refused) > 0 {
+		return &profilev1.GetContactsResponse{MissingIds: refused}, nil
+	}
+	found, missing, err := ps.profileBusiness.GetContacts(business.SelfAccessContext(ctx, subjectOf(ctx)), ids)
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
 	}
 	return &profilev1.GetContactsResponse{
 		Data:       found,
-		MissingIds: missing,
+		MissingIds: append(missing, refused...),
 	}, nil
 }
 
 func (ps *ProfileServer) CreateContactVerification(
 	ctx context.Context,
 	request *profilev1.CreateContactVerificationRequest) (*profilev1.CreateContactVerificationResponse, error) {
+	if err := ps.authorizeVerificationRequest(ctx, request); err != nil {
+		return nil, err
+	}
+
 	expiryDuration, err := time.ParseDuration(request.GetDurationToExpire())
 	if err != nil {
 		expiryDuration = 0
@@ -508,6 +522,10 @@ func (ps *ProfileServer) CheckVerification(
 	ctx context.Context,
 	request *profilev1.CheckVerificationRequest,
 ) (*profilev1.CheckVerificationResponse, error) {
+	if err := ps.authorizeVerificationCheck(ctx, request.GetId()); err != nil {
+		return nil, err
+	}
+
 	verificationAttempts, verified, err := ps.profileBusiness.CheckVerification(
 		ctx,
 		request.GetId(),
@@ -533,13 +551,20 @@ func (ps *ProfileServer) RemoveContact(
 	ctx context.Context,
 	request *profilev1.RemoveContactRequest,
 ) (*profilev1.RemoveContactResponse, error) {
-	if !business.IsSelf(ctx, request.GetId()) {
-		if err := ps.checker.Check(ctx, "contact_manage"); err != nil {
-			return nil, authorizer.ToConnectError(err)
-		}
+	// request.id names the contact; its profile is the one being changed.
+	contact, err := ps.contactBusiness.GetByID(business.OwnerLookupContext(ctx), request.GetId())
+	if err != nil {
+		return nil, errorutil.CleanErr(err)
+	}
+	if contact.ProfileID == "" {
+		return nil, connect.NewError(connect.CodeNotFound, "contact is not linked to a profile")
+	}
+	if err = ps.authorizeProfileChange(ctx, contact.ProfileID, authz.PermissionContactsManage); err != nil {
+		return nil, err
 	}
 
-	profileObj, err := ps.profileBusiness.RemoveContact(ctx, request)
+	profileObj, err := ps.profileBusiness.RemoveContact(
+		business.SelfAccessContext(ctx, contact.ProfileID), contact.ProfileID, contact.GetID())
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
 	}
@@ -556,7 +581,7 @@ func (ps *ProfileServer) SearchRoster(
 	stream profilev1connect.ProfileServiceSearchRosterServerStream,
 ) error {
 	if !business.IsSelf(ctx, request.GetProfileId()) {
-		if err := ps.checker.Check(ctx, "roster_manage"); err != nil {
+		if err := ps.checker.Check(ctx, authz.PermissionRosterView); err != nil {
 			return authorizer.ToConnectError(err)
 		}
 	}
@@ -616,7 +641,15 @@ func (ps *ProfileServer) RemoveRoster(
 	ctx context.Context,
 	request *profilev1.RemoveRosterRequest,
 ) (*profilev1.RemoveRosterResponse, error) {
-	roster, err := ps.rosterBusiness.RemoveRoster(ctx, request.GetId())
+	entry, err := ps.rosterBusiness.GetByID(business.OwnerLookupContext(ctx), request.GetId())
+	if err != nil {
+		return nil, errorutil.CleanErr(err)
+	}
+	if err = authorizeOwnedChange(ctx, entry.ProfileID); err != nil {
+		return nil, err
+	}
+
+	roster, err := ps.rosterBusiness.RemoveRoster(business.SelfAccessContext(ctx, entry.ProfileID), entry.GetID())
 
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
@@ -630,10 +663,14 @@ func (ps *ProfileServer) AddRelationship(
 	ctx context.Context,
 	request *profilev1.AddRelationshipRequest,
 ) (*profilev1.AddRelationshipResponse, error) {
-	if !business.IsSelf(ctx, request.GetId()) {
-		if err := ps.checker.Check(ctx, "relationship_manage"); err != nil {
-			return nil, authorizer.ToConnectError(err)
-		}
+	// request.id is the new relationship's id; a person may only add
+	// relationships whose parent is their own profile.
+	parentProfile := ""
+	if request.GetParent() == business.ProfilePeerName {
+		parentProfile = request.GetParentId()
+	}
+	if err := ps.authorizeProfileChange(ctx, parentProfile, authz.PermissionRelationshipsManage); err != nil {
+		return nil, err
 	}
 
 	relationshipObj, err := ps.relationshipBusiness.CreateRelationship(ctx, request)
@@ -658,6 +695,10 @@ func (ps *ProfileServer) DeleteRelationship(
 	ctx context.Context,
 	request *profilev1.DeleteRelationshipRequest,
 ) (*profilev1.DeleteRelationshipResponse, error) {
+	if err := ps.authorizeRelationshipDelete(ctx, request.GetId()); err != nil {
+		return nil, err
+	}
+
 	relationshipObj, err := ps.relationshipBusiness.DeleteRelationship(ctx, request)
 
 	if err != nil {
@@ -673,7 +714,7 @@ func (ps *ProfileServer) ListRelationship(
 	stream profilev1connect.ProfileServiceListRelationshipServerStream,
 ) error {
 	if !business.IsSelf(ctx, request.GetPeerId()) {
-		if err := ps.checker.Check(ctx, "relationship_manage"); err != nil {
+		if err := ps.checker.Check(ctx, authz.PermissionRelationshipsView); err != nil {
 			return authorizer.ToConnectError(err)
 		}
 	}
