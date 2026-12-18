@@ -153,10 +153,11 @@ type LinkSourceBackfill struct {
 
 // VerificationTrustedSince is when a checked code became proof that a
 // person controls the contact: before it, people could choose their own
-// codes.
+// codes. It is when the permission policy that stopped that was certainly
+// in force, not when its change merged.
 //
 //nolint:gochecknoglobals // fixed point in time
-var VerificationTrustedSince = time.Date(2026, time.December, 18, 14, 31, 0, 0, time.UTC)
+var VerificationTrustedSince = time.Date(2026, time.December, 18, 15, 33, 0, 0, time.UTC)
 
 func (cr *contactRepository) BackfillLinkSources(
 	ctx context.Context,
