@@ -74,6 +74,20 @@ func (ts *SettingsTestSuite) valRepo(ctx context.Context, svc *frame.Service) re
 		svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName), svc.WorkManager())
 }
 
+// storePlain writes a row as a consumer stored it before its key was sensitive.
+func (ts *SettingsTestSuite) storePlain(
+	ctx context.Context, t *testing.T, svc *frame.Service, key *settingsv1.Setting, value string,
+) {
+	t.Helper()
+	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+	ref := &models.SettingRef{
+		Module: key.GetModule(), Object: key.GetObject(), ObjectID: key.GetObjectId(),
+		Language: key.GetLang(), Name: key.GetName(),
+	}
+	require.NoError(t, repository.NewReferenceRepository(ctx, dbPool, svc.WorkManager()).Create(ctx, ref))
+	require.NoError(t, ts.valRepo(ctx, svc).Create(ctx, &models.SettingVal{Ref: ref.GetID(), Detail: value}))
+}
+
 // TestSecret_RoundTripIsEncryptedAtRestAndWriteOnly: the owner writes a
 // secret, the row holds only ciphertext, Get/List/Set return a fingerprint
 // and never the value, and the granted consumer resolves the plaintext.
@@ -232,7 +246,8 @@ func (ts *SettingsTestSuite) TestSecret_KeyRotation() {
 
 		migrator := business.NewSecretMigrator(
 			repository.NewReferenceRepository(ctx, dbPool, svc.WorkManager()),
-			ts.valRepo(ctx, svc), ts.NewBox(ctx, svc, rotated), business.KnownCredentialKeys())
+			ts.valRepo(ctx, svc), repository.NewSettingAuditRepository(ctx, dbPool, svc.WorkManager()),
+			ts.NewBox(ctx, svc, rotated), business.SensitiveSettings())
 		result, err := migrator.Run(ctx)
 		require.NoError(t, err)
 		require.Equal(t, 1, result.KeysRewrapped)
@@ -262,7 +277,7 @@ func (ts *SettingsTestSuite) TestSecret_AccessMatrix() {
 		nb := ts.NewBusiness(ctx, svc, ts.FreshKeyRing())
 		a := ts.seedPartition(ctx, svc)
 		key := fincraKey("tenant:" + a.tenantID)
-		plainKey := &settingsv1.Setting{Module: "Fincra", Object: "Fincra", ObjectId: "Default", Name: "note"}
+		plainKey := &settingsv1.Setting{Module: "app_notes", Object: "Fincra", ObjectId: "Default", Name: "note"}
 
 		_, err := nb.Set(a.owner, &settingsv1.SetRequest{Key: key, Value: fincraCredential, Secret: true})
 		require.NoError(t, err)
@@ -313,7 +328,7 @@ func (ts *SettingsTestSuite) TestSecret_AccessMatrix() {
 			})
 		}
 
-		listed, err := nb.List(a.member, &settingsv1.ListRequest{Key: &settingsv1.Setting{Module: "Fincra"}})
+		listed, err := nb.List(a.member, &settingsv1.ListRequest{Key: &settingsv1.Setting{}})
 		require.NoError(t, err)
 		require.Len(t, listed, 1, "members list non-secret settings only")
 		require.Equal(t, "plain", listed[0].GetValue())
@@ -344,7 +359,7 @@ func (ts *SettingsTestSuite) TestSecret_WritesNeedAFreshLogin() {
 		nb := ts.NewBusiness(ctx, svc, ts.FreshKeyRing())
 		a := ts.seedPartition(ctx, svc)
 		key := fincraKey("tenant:" + a.tenantID)
-		plainKey := &settingsv1.Setting{Module: "Fincra", Object: "Fincra", ObjectId: "Default", Name: "note"}
+		plainKey := &settingsv1.Setting{Module: "app_notes", Object: "Fincra", ObjectId: "Default", Name: "note"}
 		_, err := nb.Set(a.owner, &settingsv1.SetRequest{Key: key, Value: fincraCredential, Secret: true})
 		require.NoError(t, err)
 		_, err = nb.Set(a.owner, &settingsv1.SetRequest{Key: plainKey, Value: "plain"})
@@ -500,15 +515,15 @@ func (ts *SettingsTestSuite) TestSecretMigration_SealsKnownCredentialsIdempotent
 			fincraKey("tenant:" + a.tenantID): a,
 			fincraKey("tenant:" + b.tenantID): b,
 			{Module: "WhatsApp", Object: "WhatsApp", ObjectId: "notification.whatsapp", Name: "route-1"}: a,
+			{Module: "fincra", Object: "Other", Name: "another-address"}:                                 b,
+			{Module: "notification", Object: "smtp_password", ObjectId: "default", Name: "notification"}: a,
 		}
 		for key, p := range legacy {
-			_, err := nb.Set(
-				p.owner,
-				&settingsv1.SetRequest{Key: key, Value: fmt.Sprintf(`{"secret":"plain_%s"}`, key.GetName())},
-			)
-			require.NoError(t, err)
+			ts.storePlain(p.owner, t, svc, key, fmt.Sprintf(`{"secret":"plain_%s"}`, key.GetName()))
 		}
-		notCredential := &settingsv1.Setting{Module: "Fincra", Object: "Fincra", ObjectId: "Other", Name: "x"}
+		notCredential := &settingsv1.Setting{
+			Module: "notification", Object: "smtp_host", ObjectId: "default", Name: "notification",
+		}
 		_, err := nb.Set(a.owner, &settingsv1.SetRequest{Key: notCredential, Value: "stays_plain"})
 		require.NoError(t, err)
 		auditsBefore := len(auditRows(tenancy.WithFrameworkMigration(ctx), t, svc))
@@ -516,11 +531,12 @@ func (ts *SettingsTestSuite) TestSecretMigration_SealsKnownCredentialsIdempotent
 		dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
 		migrator := business.NewSecretMigrator(
 			repository.NewReferenceRepository(ctx, dbPool, svc.WorkManager()),
-			ts.valRepo(ctx, svc), ts.NewBox(ctx, svc, ring), business.KnownCredentialKeys())
+			ts.valRepo(ctx, svc), repository.NewSettingAuditRepository(ctx, dbPool, svc.WorkManager()),
+			ts.NewBox(ctx, svc, ring), business.SensitiveSettings())
 
 		first, err := migrator.Run(ctx)
 		require.NoError(t, err)
-		require.Equal(t, 3, first.Sealed)
+		require.Equal(t, len(legacy), first.Sealed)
 
 		second, err := migrator.Run(ctx)
 		require.NoError(t, err)
@@ -528,7 +544,7 @@ func (ts *SettingsTestSuite) TestSecretMigration_SealsKnownCredentialsIdempotent
 
 		all := auditRows(tenancy.WithFrameworkMigration(ctx), t, svc)
 		migrated := all[auditsBefore:]
-		require.Len(t, migrated, 3, "one audit row per sealed setting, none on the re-run")
+		require.Len(t, migrated, len(legacy), "one audit row per sealed setting, none on the re-run")
 		requireNoValues(t, migrated, "plain_")
 		for _, row := range migrated {
 			require.Equal(t, models.AuditActionSecretMigrate, row["action"])
@@ -560,7 +576,7 @@ func (ts *SettingsTestSuite) TestSecretMigration_SealsKnownCredentialsIdempotent
 
 		var plaintextLeft int64
 		require.NoError(t, dbPool.DB(tenancy.WithFrameworkMigration(ctx), true).Table("setting_vals").
-			Where("detail LIKE ?", "%plain_tenant%").Count(&plaintextLeft).Error)
+			Where("detail LIKE ?", "%\"plain_%").Count(&plaintextLeft).Error)
 		require.Zero(t, plaintextLeft, "no credential is left in plaintext")
 	})
 }
@@ -676,13 +692,14 @@ func (ts *SettingsTestSuite) TestAudit_FailedAuditLeavesNoChange() {
 		require.Equal(t, "v1", after.Detail, "the unaudited update was rolled back")
 		require.Equal(t, uint(1), after.GetVersion())
 
-		require.Error(t, valRepo.DeleteAudited(caller, after, ref, badAudit()))
-		_, err = valRepo.GetByID(caller, val.GetID())
+		require.Error(t, valRepo.DeleteAudited(caller, after, ref, badAudit(), true))
+		after, err = valRepo.GetByID(caller, val.GetID())
 		require.NoError(t, err, "the unaudited delete was rolled back")
+		require.Equal(t, "v1", after.Detail, "and so was clearing its value")
 		_, err = refRepo.GetByID(caller, ref.GetID())
 		require.NoError(t, err)
 
-		require.NoError(t, valRepo.DeleteAudited(caller, after, ref, goodAudit(models.AuditActionDelete)))
+		require.NoError(t, valRepo.DeleteAudited(caller, after, ref, goodAudit(models.AuditActionDelete), false))
 		_, err = valRepo.GetByID(caller, val.GetID())
 		require.Error(t, err, "an audited delete removes the value")
 	})

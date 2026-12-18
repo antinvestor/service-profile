@@ -84,6 +84,9 @@ const (
 	AuditActionDelete        = "delete"
 	AuditActionSecretRead    = "secret_read"
 	AuditActionSecretMigrate = "secret_migrate"
+	// AuditActionSecretClear is the setup step blanking the plain-text
+	// credential of a setting that had already been deleted.
+	AuditActionSecretClear = "secret_clear"
 )
 
 // SettingAudit records every change to a setting and every secret read: who,

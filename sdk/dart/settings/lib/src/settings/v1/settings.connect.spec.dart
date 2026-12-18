@@ -45,7 +45,8 @@ abstract final class SettingsService {
   );
 
   /// Set creates or updates a setting value.
-  /// Creates a new setting if it doesn't exist, updates if it does.
+  /// Creates a new setting if it doesn't exist, updates if it does. Writing a
+  /// secret or protected setting also requires setting_secret_manage.
   static const set = connect.Spec(
     '/$name/Set',
     connect.StreamType.unary,
@@ -53,8 +54,8 @@ abstract final class SettingsService {
     settingsv1settings.SetResponse.new,
   );
 
-  /// Delete removes a setting and its value. Deleting a secret setting also
-  /// requires setting_secret_manage.
+  /// Delete removes a setting and its value. Deleting a secret or protected
+  /// setting also requires setting_secret_manage.
   static const delete = connect.Spec(
     '/$name/Delete',
     connect.StreamType.unary,
