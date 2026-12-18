@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3/data"
 	frevents "github.com/pitabwire/frame/v3/events"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/util"
 	"github.com/ttacon/libphonenumber"
 
@@ -41,6 +42,12 @@ type ContactBusiness interface {
 	) (*models.Contact, error)
 	LinkToProfile(ctx context.Context, contact *models.Contact, profileID string) (*models.Contact, error)
 	RemoveContact(ctx context.Context, contactID, profileID string) (*models.Contact, error)
+	// RemoveContactKeepingOne unlinks the contact unless it is the profile's
+	// last one, safely against concurrent removals.
+	RemoveContactKeepingOne(ctx context.Context, contactID, profileID string) error
+	// SpendVerificationAttempt counts one check against the verification;
+	// false once the limit of checks has been reached.
+	SpendVerificationAttempt(ctx context.Context, verificationID string, limit int) (bool, error)
 	VerifyContact(
 		ctx context.Context,
 		contact *models.Contact,
@@ -49,6 +56,12 @@ type ContactBusiness interface {
 		duration time.Duration,
 	) (*models.Verification, error)
 	GetVerification(ctx context.Context, verificationID string) (*models.Verification, error)
+	// TakeCodeRequest counts a code a person asks for against the request
+	// limits, refusing it once they are reached. Platform services are not
+	// limited.
+	TakeCodeRequest(ctx context.Context, contactID string) error
+	// ContactIDForDetail is the id the contact for detail has or will have.
+	ContactIDForDetail(ctx context.Context, detail string) string
 	GetVerificationAttempts(ctx context.Context, verificationID string) ([]*models.VerificationAttempt, error)
 }
 
@@ -263,6 +276,18 @@ func (cb *contactBusiness) RemoveContact(
 	return contact, nil
 }
 
+func (cb *contactBusiness) RemoveContactKeepingOne(ctx context.Context, contactID, profileID string) error {
+	return cb.contactRepository.DelinkKeepingOne(ctx, contactID, profileID)
+}
+
+func (cb *contactBusiness) SpendVerificationAttempt(
+	ctx context.Context,
+	verificationID string,
+	limit int,
+) (bool, error) {
+	return cb.verificationRepository.SpendAttempt(ctx, verificationID, limit)
+}
+
 func (cb *contactBusiness) GetVerification(
 	ctx context.Context,
 	verificationID string,
@@ -288,7 +313,7 @@ func (cb *contactBusiness) VerifyContact(
 	logger := util.Log(ctx).WithField("contact_id", contact.GetID())
 
 	if durationToExpiry == 0 {
-		durationToExpiry = time.Duration(cb.cfg.VerificationPinExpiryTimeInSec) * time.Second
+		durationToExpiry = cb.defaultVerificationExpiry(ctx)
 	}
 
 	expiryTime := time.Now().Add(durationToExpiry)
@@ -302,6 +327,7 @@ func (cb *contactBusiness) VerifyContact(
 		ContactID: contact.ID,
 		Code:      code,
 		ExpiresAt: expiryTime,
+		IssuedAt:  time.Now().UTC(),
 	}
 
 	verification.GenID(ctx)
@@ -317,6 +343,73 @@ func (cb *contactBusiness) VerifyContact(
 
 	return verification, nil
 }
+
+func (cb *contactBusiness) ContactIDForDetail(ctx context.Context, detail string) string {
+	return models.ContactIDFromLookupToken(util.ComputeLookupToken(cb.dek.LookUpKey, Normalize(ctx, detail)))
+}
+
+// msgTooManyCodes refuses a code request over the limits.
+const msgTooManyCodes = "too many codes were requested; try again later"
+
+// TakeCodeRequest counts a code a person asks for against the limits per
+// contact and per person, in a 15-minute and a daily window. Platform
+// services and in-process callers are not limited.
+func (cb *contactBusiness) TakeCodeRequest(ctx context.Context, contactID string) error {
+	claims := security.ClaimsFromContext(ctx)
+	if claims == nil || IsPlatformService(ctx) {
+		return nil
+	}
+	person, _ := claims.GetSubject()
+	now := time.Now().UTC()
+	quarter := now.Truncate(codeRequestShortWindow)
+	day := now.Truncate(codeRequestDayWindow)
+	limits := []struct {
+		key   string
+		limit int
+		end   time.Time
+	}{
+		{"contact:" + contactID + ":15m:" + quarter.Format(time.RFC3339), cb.cfg.VerificationRequestsPerContact15m,
+			quarter.Add(codeRequestShortWindow)},
+		{"contact:" + contactID + ":day:" + day.Format(time.DateOnly), cb.cfg.VerificationRequestsPerContactDay,
+			day.Add(codeRequestDayWindow)},
+		{"person:" + person + ":15m:" + quarter.Format(time.RFC3339), cb.cfg.VerificationRequestsPerPerson15m,
+			quarter.Add(codeRequestShortWindow)},
+		{"person:" + person + ":day:" + day.Format(time.DateOnly), cb.cfg.VerificationRequestsPerPersonDay,
+			day.Add(codeRequestDayWindow)},
+	}
+	for _, l := range limits {
+		counted, err := cb.verificationRepository.TakeRequest(ctx, l.key, l.limit, l.end)
+		if err != nil {
+			return err
+		}
+		if !counted {
+			return connect.NewError(connect.CodeResourceExhausted, msgTooManyCodes)
+		}
+	}
+	return nil
+}
+
+// Code request windows.
+const (
+	codeRequestShortWindow = 15 * time.Minute
+	codeRequestDayWindow   = 24 * time.Hour
+)
+
+// defaultVerificationExpiry is short for a code a person asked for, and the
+// configured default for platform services and in-process callers.
+func (cb *contactBusiness) defaultVerificationExpiry(ctx context.Context) time.Duration {
+	seconds := cb.cfg.VerificationPinExpiryTimeInSec
+	if security.ClaimsFromContext(ctx) != nil && !IsPlatformService(ctx) {
+		seconds = cb.cfg.VerificationSelfServiceExpiryInSec
+		if seconds <= 0 {
+			seconds = defaultSelfServiceExpirySeconds
+		}
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// defaultSelfServiceExpirySeconds applies when the configuration sets none.
+const defaultSelfServiceExpirySeconds = 900
 
 func (cb *contactBusiness) GetVerificationAttempts(
 	ctx context.Context,

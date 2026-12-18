@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 	"github.com/pitabwire/frame/v3/data"
@@ -73,13 +74,28 @@ type ContactRepository interface {
 	GetByIDFromPrimary(ctx context.Context, id string) (*models.Contact, error)
 	// GetByIDs loads contacts by id in one query (standalone or attached).
 	GetByIDs(ctx context.Context, ids []string) ([]*models.Contact, error)
+	// DelinkKeepingOne unlinks contactID from profileID unless it is the
+	// profile's last contact. Concurrent removals on one profile cannot
+	// both pass the check: each claims the profile's version.
+	DelinkKeepingOne(ctx context.Context, contactID, profileID string) error
 }
 
 type VerificationRepository interface {
 	datastore.BaseRepository[*models.Verification]
 
 	GetAttempts(ctx context.Context, verificationID string) ([]*models.VerificationAttempt, error)
+	// SpendAttempt counts one check against the verification while fewer
+	// than limit have been counted. It reports whether this check was
+	// counted; once the limit is reached no check is.
+	SpendAttempt(ctx context.Context, verificationID string, limit int) (bool, error)
 	SaveAttempt(ctx context.Context, verificationAttempt *models.VerificationAttempt) error
+	// ExpireEarlier ends every unverified, unexpired verification of
+	// contactID issued before issuedAt: a new code replaces the earlier ones.
+	ExpireEarlier(ctx context.Context, contactID string, issuedAt time.Time) error
+	// TakeRequest counts one code request under key, a key that names its
+	// own window, while fewer than limit have been counted. It reports
+	// whether the request was counted.
+	TakeRequest(ctx context.Context, key string, limit int, windowEnd time.Time) (bool, error)
 }
 
 type RosterRepository interface {
