@@ -2,23 +2,15 @@ package main
 
 import (
 	"context"
-	"net/http"
 
-	"buf.build/gen/go/antinvestor/settingz/connectrpc/go/v2/settings/v1/settingsv1connect"
 	settingspb "buf.build/gen/go/antinvestor/settingz/protocolbuffers/go/settings/v1"
-	"connectrpc.com/connect/v2"
-	"connectrpc.com/connect/v2/connecthttp"
-	"github.com/antinvestor/common/v3/permissions"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/config"
 	"github.com/pitabwire/frame/v3/datastore"
-	"github.com/pitabwire/frame/v3/security/authorizer"
-	connectInterceptors "github.com/pitabwire/frame/v3/security/interceptors/connect"
 	"github.com/pitabwire/frame/v3/setup"
 	"github.com/pitabwire/util"
 
 	aconfig "github.com/antinvestor/service-profile/apps/settings/config"
-	"github.com/antinvestor/service-profile/apps/settings/service/authz"
 	"github.com/antinvestor/service-profile/apps/settings/service/business"
 	"github.com/antinvestor/service-profile/apps/settings/service/handlers"
 	"github.com/antinvestor/service-profile/apps/settings/service/repository"
@@ -101,7 +93,11 @@ func main() {
 	}
 
 	// Setup Connect server
-	connectHandler := setupConnectServer(ctx, svc, ring)
+	connectHandler, err := handlers.NewHTTPHandler(ctx, svc, svc.SecurityManager().GetAuthenticator(ctx), ring)
+	if err != nil {
+		log.WithError(err).Fatal("could not create the settings API handler")
+		return
+	}
 
 	// Setup HTTP handlers
 	serviceOptions := []frame.Option{
@@ -115,42 +111,4 @@ func main() {
 	if err != nil {
 		log.WithError(err).Fatal("could not run Server ")
 	}
-}
-
-// setupConnectServer initializes and configures the gRPC server.
-func setupConnectServer(ctx context.Context, svc *frame.Service, ring *secrets.KeyRing) http.Handler {
-	securityMan := svc.SecurityManager()
-
-	authenticator := securityMan.GetAuthenticator(ctx)
-
-	auth := securityMan.GetAuthorizer(ctx)
-	tenancyAccessChecker := authorizer.NewTenancyAccessChecker(auth, authz.NamespaceTenancyAccess)
-	tenancyAccessInterceptor := connectInterceptors.NewTenancyAccessInterceptor(tenancyAccessChecker)
-
-	// Build procedure map from proto annotations — no self-bypass RPCs in settings.
-	sd := settingspb.File_settings_v1_settings_proto.Services().ByName("SettingsService")
-	procMap := permissions.BuildProcedureMap(sd)
-
-	functionChecker := authorizer.NewFunctionChecker(auth, permissions.ForService(sd).Namespace)
-	functionAccessInterceptor := connectInterceptors.NewFunctionAccessInterceptor(functionChecker, procMap)
-
-	defaultInterceptorList, err := connectInterceptors.DefaultList(
-		ctx,
-		authenticator,
-		tenancyAccessInterceptor,
-		functionAccessInterceptor,
-	)
-	if err != nil {
-		util.Log(ctx).WithError(err).Fatal("main -- Could not create default interceptors")
-	}
-
-	implementation := handlers.NewSettingsServer(ctx, svc, ring, functionChecker)
-
-	server := connect.NewServer(defaultInterceptorList...)
-	settingsv1connect.RegisterSettingsServiceHandler(server, implementation)
-
-	mux := http.NewServeMux()
-	connecthttp.Mount(mux, server)
-
-	return mux
 }
