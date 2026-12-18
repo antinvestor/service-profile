@@ -29,6 +29,7 @@ import (
 	"github.com/antinvestor/service-profile/apps/default/service/business"
 	"github.com/antinvestor/service-profile/apps/default/service/events"
 	"github.com/antinvestor/service-profile/apps/default/service/handlers"
+	"github.com/antinvestor/service-profile/apps/default/service/notifications"
 	"github.com/antinvestor/service-profile/apps/default/service/repository"
 	"github.com/antinvestor/service-profile/internal/outbox"
 )
@@ -96,6 +97,10 @@ func main() {
 	// Contacts linked before link sources were recorded get theirs.
 	svc.Setup().RegisterFunc(setupStepContactLinkSources, func(ctx context.Context) error {
 		return backfillContactLinkSources(ctx, svc)
+	})
+	// Message templates the service sends are registered on every deploy.
+	svc.Setup().RegisterFunc(notifications.SetupStepName, func(ctx context.Context) error {
+		return syncNotificationTemplates(ctx, cfg)
 	})
 	// Code request counters whose window ended a day ago are dropped.
 	svc.Setup().RegisterFunc(setupStepRequestCounters, func(ctx context.Context) error {
@@ -187,6 +192,29 @@ func runtimeServiceOptions(
 			events.NewContactReclaimedQueue(cfg, contactRepository, notificationCli),
 		),
 	}, factEgress...)
+}
+
+// syncNotificationTemplates registers the service's message templates with
+// the notification service. A failure is logged and does not stop the
+// rollout: until a later run succeeds, those messages are only logged.
+func syncNotificationTemplates(ctx context.Context, cfg aconfig.ProfileConfig) error {
+	log := util.Log(ctx).WithField("step", notifications.SetupStepName)
+	if cfg.NotificationSvcURI == "" {
+		log.Info("notification template sync skipped: no endpoint configured")
+		return nil
+	}
+	cli, err := setupNotificationClient(ctx, cfg)
+	if err != nil {
+		log.WithError(err).Error("notification template sync failed; continuing")
+		return nil
+	}
+	registered, err := notifications.Sync(ctx, cli, notifications.All(cfg.MessageTemplateContactReclaimed))
+	if err != nil {
+		log.WithError(err).WithField("registered", registered).Error("notification template sync failed; continuing")
+		return nil
+	}
+	log.WithField("registered", registered).Info("notification templates registered")
+	return nil
 }
 
 // setupNotificationClient creates and configures the notification client.
