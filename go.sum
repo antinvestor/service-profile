@@ -12,10 +12,10 @@ buf.build/gen/go/antinvestor/notification/connectrpc/go/v2 v2.0.2-20261130211919
 buf.build/gen/go/antinvestor/notification/connectrpc/go/v2 v2.0.2-20261130211919-586ddff1551f.1/go.mod h1:sxGXE7c8vKw5Gi4wE3dpm9Vmwh9UEY/nFnw0cAeQH+8=
 buf.build/gen/go/antinvestor/notification/protocolbuffers/go v1.36.12-20261130211919-586ddff1551f.2 h1:M0h+o1PbFjAAv4l5kVUx7sGFGbNJXLe8Gev/LujCObI=
 buf.build/gen/go/antinvestor/notification/protocolbuffers/go v1.36.12-20261130211919-586ddff1551f.2/go.mod h1:26kpQTfTTuIC7pwNLKcEL0yz17tywc2kZuQWGw1vjHo=
-buf.build/gen/go/antinvestor/profile/connectrpc/go/v2 v2.0.2-20261103174907-37a702425cb2.1 h1:plvdB3SPisIDh9gVNOCTCE0PDC0sxymEHT28v5h1COE=
-buf.build/gen/go/antinvestor/profile/connectrpc/go/v2 v2.0.2-20261103174907-37a702425cb2.1/go.mod h1:8MPG57MHsqFmny33X4DUwMs5VqkNgxtWGPF68u6r7KA=
-buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261103174907-37a702425cb2.2 h1:TRz8z3/144eVza0haxq02e5Hq9e5mxQ2yxHhs9n6Zcs=
-buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261103174907-37a702425cb2.2/go.mod h1:8BNvNKOJjHF5YmU2ZqMkV5F/N/JgsE6U1PM1CB8iFss=
+buf.build/gen/go/antinvestor/profile/connectrpc/go/v2 v2.0.2-20261218212120-3647f31db354.1 h1:rX6TXsd+5X7oGzWc11O1HAiZFwbW7arLr426c+IX3tQ=
+buf.build/gen/go/antinvestor/profile/connectrpc/go/v2 v2.0.2-20261218212120-3647f31db354.1/go.mod h1:MxeE4RDmljoaexcT/hLddaGTu2M4iyC57gDizNMf3YQ=
+buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261218212120-3647f31db354.2 h1:fcF6R6lqqVHYIWW8yA99F3exVNY94JW6hsBFHeEpp1c=
+buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261218212120-3647f31db354.2/go.mod h1:g0HnOShGBtP1JbCkM7cSE1vXXdYVyRAmJycL1kYPZI8=
 buf.build/gen/go/antinvestor/settingz/connectrpc/go/v2 v2.1.0-20261210075028-497a40a6902c.1 h1:y8IUz1TaJCglUrpnU7f7qCoivxDeRNmxJ1wy3vPpSFY=
 buf.build/gen/go/antinvestor/settingz/connectrpc/go/v2 v2.1.0-20261210075028-497a40a6902c.1/go.mod h1:jzM/BuGIKU5zOhz5TEIhOqBuLRegN9XMZvUfJ3RCeUk=
 buf.build/gen/go/antinvestor/settingz/protocolbuffers/go v1.36.12-20261210075028-497a40a6902c.2 h1:/vjvOFmUA3LSv6dpOuomyPZy2Ga6p49HW+z5189JQfc=
