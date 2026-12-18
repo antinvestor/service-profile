@@ -41,6 +41,14 @@ func IsPlatformService(ctx context.Context) bool {
 	return claims != nil && claims.IsInternalSystem() && serviceAccountID(claims) != ""
 }
 
+// LinksContactsAtOnce reports whether the caller may link a contact to a
+// profile without the contact first proving control: platform services, and
+// in-process callers with no claims at all (setup, seeding). Every request
+// that reaches a handler carries claims.
+func LinksContactsAtOnce(ctx context.Context) bool {
+	return security.ClaimsFromContext(ctx) == nil || IsPlatformService(ctx)
+}
+
 // IsOwnProfile reports whether a person (never a service account) is
 // addressing their own profile. Unlike IsSelf it also holds for a person
 // carrying the internal role, which service-authentication gives root

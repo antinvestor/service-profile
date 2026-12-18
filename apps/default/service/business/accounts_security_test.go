@@ -26,6 +26,7 @@ import (
 	"github.com/pitabwire/frame/v3/data"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/frametests/definition"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -65,11 +66,23 @@ func (pts *ProfileTestSuite) as(ctx context.Context, tn tenancyRef, subject stri
 	return pts.WithAuthClaims(ctx, tn.tenant, tn.partition, subject)
 }
 
+// asCreator is a platform service creating profiles in tn: it links the
+// contact at once, which a person creating a profile does not.
+func (pts *ProfileTestSuite) asCreator(ctx context.Context, tn tenancyRef) context.Context {
+	claims := &security.AuthenticationClaims{
+		TenantID: tn.tenant, PartitionID: tn.partition,
+		Roles: []string{security.ConstantSystemInternalRole},
+		Ext:   map[string]any{"service_account_id": "creator-" + util.RandomAlphaNumericString(6)},
+	}
+	claims.Subject = "creator-" + util.RandomAlphaNumericString(6)
+	return claims.ClaimsToContext(ctx)
+}
+
 func (pts *ProfileTestSuite) createPersonIn(
 	ctx context.Context, t *testing.T, pb business.ProfileBusiness, tn tenancyRef,
 ) *profilev1.ProfileObject {
 	t.Helper()
-	p, err := pb.CreateProfile(pts.as(ctx, tn, "creator-"+util.RandomAlphaNumericString(6)),
+	p, err := pb.CreateProfile(pts.asCreator(ctx, tn),
 		&profilev1.CreateRequest{Type: profilev1.ProfileType_PERSON, Contact: randomContact()})
 	require.NoError(t, err)
 	return p
@@ -175,7 +188,7 @@ func (pts *ProfileTestSuite) TestAccountsVisibleOnlyToOwnerAndServices() {
 
 		// Created by another principal (a user with profile_create): the
 		// response carries no accounts.
-		created, err := userView.CreateProfile(pts.as(ctx, tn, "someone-else"),
+		created, err := userView.CreateProfile(pts.asCreator(ctx, tn),
 			&profilev1.CreateRequest{Type: profilev1.ProfileType_PERSON, Contact: randomContact()})
 		require.NoError(t, err)
 		assert.Empty(t, created.GetAccounts(), "create response for a non-owner")

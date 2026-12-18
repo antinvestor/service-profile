@@ -206,8 +206,7 @@ func (pts *ProfileTestSuite) Test_profileBusiness_CreateProfile_WithTenantContex
 
 		tenantID := util.IDString()
 		partitionID := util.IDString()
-		callerProfileID := util.IDString()
-		ctx = pts.WithAuthClaims(ctx, tenantID, partitionID, callerProfileID)
+		ctx = pts.WithServiceClaims(ctx, tenantID, partitionID)
 
 		pb, _ := pts.getProfileBusiness(ctx, svc)
 
@@ -234,7 +233,7 @@ func (pts *ProfileTestSuite) Test_profileBusiness_GetByID_WithTenantContext() {
 		// Create profile under tenant A
 		tenantA := util.IDString()
 		partitionA := util.IDString()
-		ctxA := pts.WithAuthClaims(ctx, tenantA, partitionA, util.IDString())
+		ctxA := pts.WithServiceClaims(ctx, tenantA, partitionA)
 
 		pb, _ := pts.getProfileBusiness(ctxA, svc)
 		created, err := pb.CreateProfile(ctxA, &profilev1.CreateRequest{
@@ -266,7 +265,7 @@ func (pts *ProfileTestSuite) Test_profileBusiness_GetByContact_WithTenantContext
 		// Create profile under tenant A
 		tenantA := util.IDString()
 		partitionA := util.IDString()
-		ctxA := pts.WithAuthClaims(ctx, tenantA, partitionA, util.IDString())
+		ctxA := pts.WithServiceClaims(ctx, tenantA, partitionA)
 
 		pb, _ := pts.getProfileBusiness(ctxA, svc)
 		created, err := pb.CreateProfile(ctxA, &profilev1.CreateRequest{
@@ -1006,7 +1005,7 @@ func (pts *ProfileTestSuite) Test_profileBusiness_UpdateProperties_Scoped() {
 
 		tenantA := util.IDString()
 		partitionA := util.IDString()
-		ctxA := pts.WithAuthClaims(ctx, tenantA, partitionA, util.IDString())
+		ctxA := pts.WithServiceClaims(ctx, tenantA, partitionA)
 		pb, _ := pts.getProfileBusiness(ctxA, svc)
 
 		profile, err := pb.CreateProfile(ctxA, &profilev1.CreateRequest{
