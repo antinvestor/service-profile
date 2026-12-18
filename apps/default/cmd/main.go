@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"net/http"
+	"time"
 
 	"buf.build/gen/go/antinvestor/notification/connectrpc/go/v2/notification/v1/notificationv1connect"
 	"buf.build/gen/go/antinvestor/profile/connectrpc/go/v2/profile/v1/profilev1connect"
@@ -91,6 +92,14 @@ func main() {
 			return backfillAccounts(ctx, svc, &cfg, deriver)
 		}
 		return nil
+	})
+	// Contacts linked before link sources were recorded get theirs.
+	svc.Setup().RegisterFunc(setupStepContactLinkSources, func(ctx context.Context) error {
+		return backfillContactLinkSources(ctx, svc)
+	})
+	// Code request counters whose window ended a day ago are dropped.
+	svc.Setup().RegisterFunc(setupStepRequestCounters, func(ctx context.Context) error {
+		return dropExpiredRequestCounters(ctx, svc)
 	})
 	// Every PERSON profile owns an account; profiles created before
 	// accounts existed (or while no salter was configured) get theirs here.
@@ -324,6 +333,45 @@ func setupConnectServer(ctx context.Context, svc *frame.Service, dek *aconfig.DE
 	mux.Handle("/openapi.yaml", apis.NewOpenAPIHandler(profileAPISpecFile, nil))
 
 	return mux
+}
+
+// Setup steps for contact links and code request counters.
+const (
+	setupStepContactLinkSources = "contact-link-sources"
+	setupStepRequestCounters    = "verification-request-counters"
+)
+
+// backfillContactLinkSources records how existing contact links were made.
+// It logs counts only.
+func backfillContactLinkSources(ctx context.Context, svc *frame.Service) error {
+	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+	cfg, _ := svc.Config().(*aconfig.ProfileConfig)
+	signInService := ""
+	if cfg != nil {
+		signInService = cfg.AuthenticationServiceProfileID
+	}
+	counts, err := repository.NewContactRepository(ctx, dbPool, svc.WorkManager()).
+		BackfillLinkSources(ctx, signInService)
+	if err != nil {
+		return err
+	}
+	util.Log(ctx).WithFields(map[string]any{
+		"verified": counts.Verified, "service": counts.Service, "legacy": counts.Legacy,
+	}).Info("contact link sources recorded")
+	return nil
+}
+
+// dropExpiredRequestCounters deletes code request counters whose window
+// ended more than a day ago. It logs counts only.
+func dropExpiredRequestCounters(ctx context.Context, svc *frame.Service) error {
+	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+	removed, err := repository.NewVerificationRepository(ctx, dbPool, svc.WorkManager()).
+		DeleteExpiredRequestCounts(ctx, time.Now().UTC().Add(-24*time.Hour))
+	if err != nil {
+		return err
+	}
+	util.Log(ctx).WithField("removed", removed).Info("expired code request counters dropped")
+	return nil
 }
 
 // setupStepAccountBackfill derives the accounts of existing PERSON profiles.

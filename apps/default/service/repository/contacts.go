@@ -132,7 +132,7 @@ func (cr *contactRepository) DelinkKeepingOne(ctx context.Context, contactID, pr
 		}
 		// Table, not Model: a zero model would get a generated id from its hooks.
 		res = tx.Table("contacts").Where("id = ? AND profile_id = ? AND deleted_at IS NULL", contactID, profileID).
-			Updates(map[string]any{"profile_id": "", "modified_at": time.Now().UTC()})
+			Updates(map[string]any{"profile_id": "", "link_source": "", "modified_at": time.Now().UTC()})
 		if res.Error != nil {
 			return res.Error
 		}
@@ -141,6 +141,118 @@ func (cr *contactRepository) DelinkKeepingOne(ctx context.Context, contactID, pr
 		}
 		return nil
 	})
+}
+
+// LinkSourceBackfill counts the links BackfillLinkSources classified.
+type LinkSourceBackfill struct {
+	Verified int64
+	Service  int64
+	Legacy   int64
+}
+
+// VerificationTrustedSince is when a checked code became proof that a
+// person controls the contact: before it, people could choose their own
+// codes. It is when the permission policy that stopped that was certainly
+// in force, not when its change merged.
+//
+//nolint:gochecknoglobals // fixed point in time
+var VerificationTrustedSince = time.Date(2026, time.December, 18, 15, 33, 0, 0, time.UTC)
+
+func (cr *contactRepository) BackfillLinkSources(
+	ctx context.Context,
+	signInServiceProfileID string,
+) (LinkSourceBackfill, error) {
+	var out LinkSourceBackfill
+	db := cr.Pool().DB(security.SkipTenancyChecksOnClaims(ctx), false)
+	linkedUnknown := "profile_id IS NOT NULL AND profile_id <> '' AND (link_source IS NULL OR link_source = '') " +
+		"AND deleted_at IS NULL"
+
+	// A contact whose code was checked since codes became proof: sign-up by
+	// code, or a person's verified contact.
+	res := db.Exec(`UPDATE contacts SET link_source = ?
+WHERE `+linkedUnknown+` AND EXISTS (
+  SELECT 1 FROM verifications v
+  WHERE v.id = contacts.verification_id AND v.verified_at >= ?)`,
+		models.ContactLinkedAfterVerification, VerificationTrustedSince)
+	if res.Error != nil {
+		return out, res.Error
+	}
+	out.Verified = res.RowsAffected
+
+	// The contact an identity-provider sign-in created with its profile:
+	// the sign-in service created the profile (created_by is stamped by the
+	// server from the caller's token, never from the request), recorded a
+	// provider in src, never changed src afterwards, and the profile holds
+	// no other contact. Contact ids, and so their creation times, derive
+	// from the contact, so the single contact is what identifies it.
+	res = db.Exec(`UPDATE contacts SET link_source = ?
+WHERE `+linkedUnknown+` AND ? <> '' AND EXISTS (
+  SELECT 1 FROM profiles p
+  WHERE p.id = contacts.profile_id
+    AND p.created_by = ?
+    AND coalesce(p.properties->>'src', '') NOT IN ('', 'direct')
+    AND NOT EXISTS (SELECT 1 FROM property_entries pe WHERE pe.profile_id = p.id AND pe.key = 'src')
+    AND (SELECT count(*) FROM contacts o WHERE o.profile_id = p.id AND o.deleted_at IS NULL) = 1)`,
+		models.ContactLinkedByService, signInServiceProfileID, signInServiceProfileID)
+	if res.Error != nil {
+		return out, res.Error
+	}
+	out.Service = res.RowsAffected
+
+	res = db.Table("contacts").Where(linkedUnknown).Update("link_source", models.ContactLinkedBeforeSources)
+	if res.Error != nil {
+		return out, res.Error
+	}
+	out.Legacy = res.RowsAffected
+	return out, nil
+}
+
+// unlinked matches a contact linked to no profile.
+const unlinked = "(profile_id IS NULL OR profile_id = '') AND deleted_at IS NULL"
+
+func (cr *contactRepository) SetPending(ctx context.Context, contactID, profileID string) (bool, error) {
+	now := time.Now().UTC()
+	// Only one person waits at a time: the same person again, or anyone
+	// once the earlier wait is older than ContactPendingTakeover.
+	res := cr.Pool().DB(ctx, false).Table("contacts").
+		Where("id = ? AND "+unlinked, contactID).
+		Where("pending_profile_id IS NULL OR pending_profile_id = '' OR pending_profile_id = ? "+
+			"OR pending_since IS NULL OR pending_since < ?", profileID, now.Add(-models.ContactPendingTakeover)).
+		Updates(map[string]any{
+			"pending_profile_id": profileID,
+			"pending_since":      now,
+			"link_source":        models.ContactLinkPending,
+			"modified_at":        now,
+		})
+	return res.RowsAffected == 1, res.Error
+}
+
+func (cr *contactRepository) LinkPending(ctx context.Context, contactID, profileID string) (bool, error) {
+	if profileID == "" {
+		return false, nil
+	}
+	res := cr.Pool().DB(ctx, false).Table("contacts").
+		Where("id = ? AND pending_profile_id = ? AND "+unlinked, contactID, profileID).
+		Updates(map[string]any{
+			"profile_id":         profileID,
+			"pending_profile_id": "",
+			"link_source":        models.ContactLinkedAfterVerification,
+			"modified_at":        time.Now().UTC(),
+		})
+	return res.RowsAffected == 1, res.Error
+}
+
+func (cr *contactRepository) ClearPending(ctx context.Context, contactID string) error {
+	return cr.Pool().DB(ctx, false).Table("contacts").
+		Where("id = ?", contactID).
+		Updates(map[string]any{
+			"pending_profile_id": "",
+			"pending_since":      nil,
+			"link_source": gorm.Expr(
+				"CASE WHEN profile_id IS NULL OR profile_id = '' THEN '' ELSE link_source END",
+			),
+			"modified_at": time.Now().UTC(),
+		}).Error
 }
 
 func (cr *contactRepository) DelinkFromProfile(ctx context.Context, id, profileID string) (*models.Contact, error) {
@@ -154,6 +266,7 @@ func (cr *contactRepository) DelinkFromProfile(ctx context.Context, id, profileI
 	}
 
 	contact.ProfileID = ""
+	contact.LinkSource = ""
 
 	err = cr.Pool().DB(ctx, false).Save(contact).Error
 	return contact, err

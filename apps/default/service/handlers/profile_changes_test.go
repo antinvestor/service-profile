@@ -44,6 +44,7 @@ import (
 	"github.com/antinvestor/service-profile/apps/default/service/authz"
 	"github.com/antinvestor/service-profile/apps/default/service/handlers"
 	"github.com/antinvestor/service-profile/apps/default/service/models"
+	"github.com/antinvestor/service-profile/apps/default/service/repository"
 	"github.com/antinvestor/service-profile/apps/default/tests"
 )
 
@@ -637,13 +638,11 @@ func (f *changeFixture) selfServiceFlow(ctx context.Context, t *testing.T, me pr
 	added := randomEmail("added")
 	withContact, err := f.client.AddContact(mctx, &profilev1.AddContactRequest{Id: me.profileID, Contact: added})
 	require.NoError(t, err)
-	addedID := ""
+	require.NotEmpty(t, withContact.GetVerificationId())
 	for _, c := range withContact.GetData().GetContacts() {
-		if c.GetDetail() == added {
-			addedID = c.GetId()
-		}
+		require.NotEqual(t, added, c.GetDetail(), "the contact joined the profile before it was verified")
 	}
-	require.NotEmpty(t, addedID)
+	addedID := f.unlinkedContactID(ctx, added)
 
 	// A request that names no profile adds to the caller's own.
 	_, err = f.client.AddContact(mctx, &profilev1.AddContactRequest{Contact: randomEmail("unnamed")})
@@ -654,16 +653,22 @@ func (f *changeFixture) selfServiceFlow(ctx context.Context, t *testing.T, me pr
 	})
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "a person chose their own code")
 
-	sent, err := f.client.CreateContactVerification(mctx, &profilev1.CreateContactVerificationRequest{
-		Id: util.IDString(), ContactId: addedID,
-	})
-	require.NoError(t, err)
-	f.waitForVerification(ctx, sent.GetId())
+	f.waitForVerification(ctx, withContact.GetVerificationId())
 	checked, err := f.client.CheckVerification(mctx, &profilev1.CheckVerificationRequest{
-		Id: sent.GetId(), Code: "not-the-code",
+		Id: withContact.GetVerificationId(), Code: "not-the-code",
 	})
 	require.NoError(t, err)
 	assert.False(t, checked.GetSuccess())
+	f.unlinkedContactID(ctx, added)
+
+	code := f.storedVerification(ctx, withContact.GetVerificationId()).Code
+	checked, err = f.client.CheckVerification(mctx, &profilev1.CheckVerificationRequest{
+		Id: withContact.GetVerificationId(), Code: code,
+	})
+	require.NoError(t, err)
+	require.True(t, checked.GetSuccess())
+	f.waitForLink(ctx, added, me.profileID)
+	assert.Equal(t, models.ContactLinkedAfterVerification, f.storedContact(ctx, addedID).LinkSource)
 
 	_, err = f.client.CreateContact(mctx, &profilev1.CreateContactRequest{Contact: randomEmail("standalone")})
 	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "people add contacts with AddContact")
@@ -678,10 +683,8 @@ func (f *changeFixture) selfServiceFlow(ctx context.Context, t *testing.T, me pr
 	removed, err := f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: addedID})
 	require.NoError(t, err)
 	remaining := removed.GetData().GetContacts()
-	require.Len(t, remaining, 2)
+	require.Len(t, remaining, 1)
 	_, err = f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: remaining[0].GetId()})
-	require.NoError(t, err)
-	_, err = f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: remaining[1].GetId()})
 	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "the last contact was removed")
 
 	_, err = f.client.AddAddress(mctx, &profilev1.AddAddressRequest{
@@ -768,6 +771,41 @@ func (s *ProfileChangeSuite) TestPlatformServiceChanges() {
 	})
 }
 
+// storedContact reads a contact row whatever its tenancy.
+func (f *changeFixture) storedContact(ctx context.Context, id string) *models.Contact {
+	f.t.Helper()
+	dbPool := f.svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+	c := &models.Contact{}
+	require.NoError(f.t, dbPool.DB(tenancy.WithSkipEnforcement(ctx), true).First(c, "id = ?", id).Error)
+	return c
+}
+
+// unlinkedContactID asserts detail resolves to no profile and returns the
+// contact's id.
+func (f *changeFixture) unlinkedContactID(ctx context.Context, detail string) string {
+	f.t.Helper()
+	got, err := f.client.GetByContact(f.as(ctx, f.service), &profilev1.GetByContactRequest{Contact: detail})
+	require.NoError(f.t, err)
+	require.Empty(f.t, got.GetData().GetId(), "%s resolves to a profile", detail)
+	require.Len(f.t, got.GetData().GetContacts(), 1)
+	return got.GetData().GetContacts()[0].GetId()
+}
+
+// waitForLink waits until detail resolves to profileID.
+func (f *changeFixture) waitForLink(ctx context.Context, detail, profileID string) {
+	f.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := f.client.GetByContact(f.as(ctx, f.service), &profilev1.GetByContactRequest{Contact: detail})
+		require.NoError(f.t, err)
+		if got.GetData().GetId() == profileID {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	f.t.Fatalf("%s never linked to %s", detail, profileID)
+}
+
 // storedVerification reads a verification row whatever its tenancy.
 func (f *changeFixture) storedVerification(ctx context.Context, id string) *models.Verification {
 	f.t.Helper()
@@ -846,6 +884,15 @@ func (s *ProfileChangeSuite) TestSelfServiceCodesAreShortLived() {
 		require.NoError(t, err)
 		f.waitForVerification(ctx, sent.GetId())
 		assert.Greater(t, time.Until(f.storedVerification(ctx, sent.GetId()).ExpiresAt), time.Hour)
+
+		// A code the person asks for on a contact of theirs is short too.
+		own, err := f.client.CreateContactVerification(f.as(ctx, f.victim),
+			&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, own.GetId())
+		ownLifetime := time.Until(f.storedVerification(ctx, own.GetId()).ExpiresAt)
+		assert.Positive(t, ownLifetime)
+		assert.LessOrEqual(t, ownLifetime, 15*time.Minute)
 	})
 }
 
@@ -979,7 +1026,7 @@ func (s *ProfileChangeSuite) TestCodeRequestsAreLimited() {
 		detail := randomEmail("limited")
 		_, err := f.client.AddContact(vctx, &profilev1.AddContactRequest{Id: f.victim.profileID, Contact: detail})
 		require.NoError(t, err)
-		contactID := f.contactID(ctx, detail)
+		contactID := f.unlinkedContactID(ctx, detail)
 		request := func(p principal) error {
 			_, rErr := f.client.CreateContactVerification(f.as(ctx, p),
 				&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
@@ -1010,5 +1057,398 @@ func (s *ProfileChangeSuite) TestCodeRequestsAreLimited() {
 		assert.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
 		_, err = f.client.GetByContact(f.as(ctx, f.service), &profilev1.GetByContactRequest{Contact: refused})
 		require.Error(t, err, "a refused AddContact still wrote the contact")
+	})
+}
+
+// TestContactsLinkOnlyAfterVerification: a contact a person adds, or names
+// when creating a profile, resolves to no profile until a code sent to it is
+// checked; one that belongs to someone else is refused; a contact linked
+// elsewhere meanwhile is never moved; platform services still link at once.
+func (s *ProfileChangeSuite) TestContactsLinkOnlyAfterVerification() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		vctx := f.as(ctx, f.victim)
+
+		t.Run("a contact that belongs to someone else is refused", func(t *testing.T) {
+			other, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+				Type: profilev1.ProfileType_PERSON, Contact: randomEmail("taken"),
+			})
+			require.NoError(t, err)
+			taken := other.GetData().GetContacts()[0].GetDetail()
+
+			_, err = f.client.AddContact(vctx, &profilev1.AddContactRequest{Id: f.victim.profileID, Contact: taken})
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+			f.waitForLink(ctx, taken, other.GetData().GetId())
+		})
+
+		t.Run("a verified contact linked elsewhere meanwhile is not moved", func(t *testing.T) {
+			detail := randomEmail("contested")
+			added, err := f.client.AddContact(
+				vctx,
+				&profilev1.AddContactRequest{Id: f.victim.profileID, Contact: detail},
+			)
+			require.NoError(t, err)
+			f.waitForVerification(ctx, added.GetVerificationId())
+
+			// Its owner signs in first: the sign-in service links it.
+			owner, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+				Type: profilev1.ProfileType_PERSON, Contact: detail,
+			})
+			require.NoError(t, err)
+
+			code := f.storedVerification(ctx, added.GetVerificationId()).Code
+			checked, err := f.client.CheckVerification(vctx, &profilev1.CheckVerificationRequest{
+				Id: added.GetVerificationId(), Code: code,
+			})
+			if err == nil {
+				assert.True(t, checked.GetSuccess())
+			} else {
+				assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+			}
+			time.Sleep(500 * time.Millisecond)
+			f.waitForLink(ctx, detail, owner.GetData().GetId())
+			assert.Equal(t, models.ContactLinkedByService,
+				f.storedContact(ctx, owner.GetData().GetContacts()[0].GetId()).LinkSource)
+		})
+
+		t.Run("a profile an owner creates does not claim its contact", func(t *testing.T) {
+			ownerProfile, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+				Type: profilev1.ProfileType_PERSON, Contact: randomEmail("owner"),
+			})
+			require.NoError(t, err)
+			owner := f.addPerson(ctx, ownerProfile.GetData().GetId(), f.homeTenant, f.homePart, authz.RoleOwner)
+
+			detail := randomEmail("invited")
+			created, err := f.client.Create(f.as(ctx, owner), &profilev1.CreateRequest{
+				Type: profilev1.ProfileType_PERSON, Contact: detail,
+			})
+			require.NoError(t, err)
+			assert.Empty(t, created.GetData().GetContacts())
+			f.unlinkedContactID(ctx, detail)
+		})
+
+		t.Run("platform services link at once and report how", func(t *testing.T) {
+			detail := f.addVictimContact(ctx)
+			contactID := f.contactID(ctx, detail)
+			assert.Equal(t, models.ContactLinkedByService, f.storedContact(ctx, contactID).LinkSource)
+			for _, c := range f.victimProfile(ctx).GetContacts() {
+				assert.Equal(t, models.ContactLinkedByService,
+					c.GetExtra().AsMap()[models.ContactLinkSourceKey], c.GetDetail())
+			}
+		})
+	})
+}
+
+// TestLinkSourceIsSetByTheServerOnly: a person cannot choose how their
+// contact is reported as linked by sending link_source in its extras.
+func (s *ProfileChangeSuite) TestLinkSourceIsSetByTheServerOnly() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		vctx := f.as(ctx, f.victim)
+
+		detail := randomEmail("claimed")
+		extras, err := structpb.NewStruct(map[string]any{models.ContactLinkSourceKey: models.ContactLinkedByService})
+		require.NoError(t, err)
+		added, err := f.client.AddContact(vctx, &profilev1.AddContactRequest{
+			Id: f.victim.profileID, Contact: detail, Extras: extras,
+		})
+		require.NoError(t, err)
+		contactID := f.unlinkedContactID(ctx, detail)
+		stored := f.storedContact(ctx, contactID)
+		assert.Equal(t, models.ContactLinkPending, stored.LinkSource)
+		assert.NotContains(t, stored.Properties, models.ContactLinkSourceKey)
+
+		f.waitForVerification(ctx, added.GetVerificationId())
+		code := f.storedVerification(ctx, added.GetVerificationId()).Code
+		checked, err := f.client.CheckVerification(vctx, &profilev1.CheckVerificationRequest{
+			Id: added.GetVerificationId(), Code: code,
+		})
+		require.NoError(t, err)
+		require.True(t, checked.GetSuccess())
+		f.waitForLink(ctx, detail, f.victim.profileID)
+		for _, c := range f.victimProfile(ctx).GetContacts() {
+			if c.GetId() == contactID {
+				assert.Equal(
+					t,
+					models.ContactLinkedAfterVerification,
+					c.GetExtra().AsMap()[models.ContactLinkSourceKey],
+				)
+			}
+		}
+	})
+}
+
+// TestOthersCannotUseUpAContactsCodes: another person trying someone's
+// contact again and again does not use up its code quota.
+func (s *ProfileChangeSuite) TestOthersCannotUseUpAContactsCodes() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		target := f.victimContacts[0]
+		contactID := f.contactID(ctx, target)
+
+		created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("other"),
+		})
+		require.NoError(t, err)
+		other := f.addPerson(ctx, created.GetData().GetId(), f.homeTenant, f.homePart, "")
+		for range 12 {
+			_, err = f.client.AddContact(f.as(ctx, other), &profilev1.AddContactRequest{
+				Id: other.profileID, Contact: target,
+			})
+			require.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+			_, err = f.client.CreateContactVerification(f.as(ctx, other),
+				&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+			require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		}
+
+		for range 3 {
+			_, err = f.client.CreateContactVerification(f.as(ctx, f.victim),
+				&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+			require.NoError(t, err, "the owner's code quota was used up by someone else")
+		}
+	})
+}
+
+// TestLinkSourceBackfill: links made before sources were recorded become
+// verified when their code was checked, service when an identity-provider
+// sign-in created them with the profile, and legacy otherwise. It changes
+// nothing on a second run.
+func (s *ProfileChangeSuite) TestLinkSourceBackfill() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		dbPool := f.svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+		db := dbPool.DB(tenancy.WithSkipEnforcement(ctx), false)
+
+		ownerProfile, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("owner"),
+		})
+		require.NoError(t, err)
+		owner := f.addPerson(ctx, ownerProfile.GetData().GetId(), f.homeTenant, f.homePart, authz.RoleOwner)
+
+		createAs := func(p principal, prefix, src string) (string, string) {
+			props, propsErr := structpb.NewStruct(map[string]any{"src": src})
+			require.NoError(t, propsErr)
+			created, createErr := f.client.Create(f.as(ctx, p), &profilev1.CreateRequest{
+				Type: profilev1.ProfileType_PERSON, Contact: randomEmail(prefix), Properties: props,
+			})
+			require.NoError(t, createErr)
+			if len(created.GetData().GetContacts()) == 0 {
+				return created.GetData().GetId(), ""
+			}
+			return created.GetData().GetId(), created.GetData().GetContacts()[0].GetId()
+		}
+		create := func(prefix, src string) (string, string) { return createAs(f.service, prefix, src) }
+		_, codeChecked := create("code", "direct")
+		_, checkedBeforeCodesWereProof := create("oldcode", "direct")
+		_, checkedBeforeThePolicyWasLive := create("gapcode", "direct")
+		// An owner's profile with a provider src: the src came from the request.
+		ownerMadeProfile, _ := createAs(owner, "ownermade", "google")
+		_, provider := create("provider", "google")
+		changedSrcProfile, changedSrc := create("changed", "google")
+		_, plain := create("plain", "direct")
+		twoContactsProfile, firstOfTwo := create("two", "google")
+		second := randomEmail("second")
+		_, err = f.client.AddContact(
+			f.as(ctx, f.service),
+			&profilev1.AddContactRequest{Id: twoContactsProfile, Contact: second},
+		)
+		require.NoError(t, err)
+		got, err := f.client.GetByContact(f.as(ctx, f.service), &profilev1.GetByContactRequest{Contact: second})
+		require.NoError(t, err)
+		secondOfTwo := ""
+		for _, c := range got.GetData().GetContacts() {
+			if c.GetDetail() == second {
+				secondOfTwo = c.GetId()
+			}
+		}
+		// As it would have been linked before contacts waited for their code.
+		standalone, err := f.client.CreateContact(f.as(ctx, f.service),
+			&profilev1.CreateContactRequest{Contact: randomEmail("ownermade-contact")})
+		require.NoError(t, err)
+		ownerMade := standalone.GetData().GetId()
+		require.NoError(
+			t,
+			db.Exec("UPDATE contacts SET profile_id = ? WHERE id = ?", ownerMadeProfile, ownerMade).Error,
+		)
+		ids := []string{
+			codeChecked, checkedBeforeCodesWereProof, checkedBeforeThePolicyWasLive, provider, changedSrc, plain,
+			firstOfTwo, secondOfTwo, ownerMade,
+		}
+
+		// Make them look like links from before sources were recorded.
+		require.NoError(t, db.Exec("UPDATE contacts SET link_source = '' WHERE id IN ?", ids).Error)
+		verify := func(contactID string, at time.Time) {
+			v := &models.Verification{
+				ContactID:  contactID,
+				Code:       "000000",
+				ExpiresAt:  at.Add(time.Hour),
+				VerifiedAt: at,
+			}
+			v.ID = util.IDString()
+			require.NoError(t, db.Create(v).Error)
+			require.NoError(t, db.Exec("UPDATE contacts SET verification_id = ? WHERE id = ?", v.ID, contactID).Error)
+		}
+		verify(codeChecked, time.Now().UTC())
+		verify(checkedBeforeCodesWereProof, repository.VerificationTrustedSince.Add(-time.Hour))
+		// After the policy change merged, before it was certainly in force.
+		verify(checkedBeforeThePolicyWasLive, time.Date(2026, time.December, 18, 15, 0, 0, 0, time.UTC))
+		_, err = f.client.Update(f.as(ctx, f.service), &profilev1.UpdateRequest{
+			Id: changedSrcProfile, Properties: props(t, map[string]any{"src": "google"}),
+		})
+		require.NoError(t, err)
+
+		contacts := repository.NewContactRepository(ctx, dbPool, f.svc.WorkManager())
+		_, err = contacts.BackfillLinkSources(ctx, f.service.profileID)
+		require.NoError(t, err)
+
+		assert.Equal(t, models.ContactLinkedAfterVerification, f.storedContact(ctx, codeChecked).LinkSource)
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, checkedBeforeCodesWereProof).LinkSource,
+			"a code checked before codes were proof is not proof")
+		gap := f.storedContact(ctx, checkedBeforeThePolicyWasLive)
+		assert.Equal(t, models.ContactLinkedBeforeSources, gap.LinkSource,
+			"a code checked before the policy was certainly in force is not proof")
+		assert.Equal(t, models.ContactLinkedByService, f.storedContact(ctx, provider).LinkSource)
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, changedSrc).LinkSource,
+			"a profile whose src was changed later is not trusted as a provider sign-in")
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, plain).LinkSource)
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, ownerMade).LinkSource,
+			"a provider src set by an owner's request is not a sign-in record")
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, firstOfTwo).LinkSource,
+			"a provider profile holding more contacts cannot tell which one the sign-in created")
+		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, secondOfTwo).LinkSource)
+
+		// Running it again changes none of them. Only this test's contacts
+		// are checked: other tests share the database.
+		before := make(map[string]string, len(ids))
+		for _, id := range ids {
+			before[id] = f.storedContact(ctx, id).LinkSource
+		}
+		_, err = contacts.BackfillLinkSources(ctx, f.service.profileID)
+		require.NoError(t, err)
+		for _, id := range ids {
+			assert.Equal(t, before[id], f.storedContact(ctx, id).LinkSource, "the backfill is not idempotent")
+		}
+	})
+}
+
+// TestOwnersSignInBeatsAPendingClaim: someone adds another person's email
+// to their own profile and never checks the code; when the email's owner
+// signs in through the sign-in service, the owner gets their own profile
+// and the claim is dropped.
+func (s *ProfileChangeSuite) TestOwnersSignInBeatsAPendingClaim() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		sctx := f.as(ctx, f.service)
+
+		attackerProfile, err := f.client.Create(sctx, &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("claimer"),
+		})
+		require.NoError(t, err)
+		attacker := f.addPerson(ctx, attackerProfile.GetData().GetId(), f.homeTenant, f.homePart, "")
+
+		email := randomEmail("owner")
+		_, err = f.client.AddContact(f.as(ctx, attacker), &profilev1.AddContactRequest{
+			Id: attacker.profileID, Contact: email,
+		})
+		require.NoError(t, err)
+		contactID := f.unlinkedContactID(ctx, email)
+
+		// The sign-in service's code flow for the email's owner.
+		sent, err := f.client.CreateContactVerification(sctx, &profilev1.CreateContactVerificationRequest{
+			Id: util.IDString(), ContactId: contactID, Code: "246800", DurationToExpire: "15m",
+		})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, sent.GetId())
+		checked, err := f.client.CheckVerification(sctx, &profilev1.CheckVerificationRequest{
+			Id: sent.GetId(), Code: "246800",
+		})
+		require.NoError(t, err)
+		require.True(t, checked.GetSuccess())
+		time.Sleep(500 * time.Millisecond)
+
+		created, err := f.client.Create(sctx, &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: contactID,
+		})
+		require.NoError(t, err)
+		require.NotEqual(t, attacker.profileID, created.GetData().GetId(),
+			"the owner's sign-in landed in the claimer's profile")
+		f.waitForLink(ctx, email, created.GetData().GetId())
+		stored := f.storedContact(ctx, contactID)
+		assert.Equal(t, models.ContactLinkedByService, stored.LinkSource)
+		assert.Empty(t, stored.PendingProfileID)
+	})
+}
+
+// TestPendingClaimsAreExclusiveAndChecked: one person waits on a contact at
+// a time until the wait is stale; a waiting person cannot check a code the
+// platform issued; a pending link never lands on a contact linked meanwhile.
+func (s *ProfileChangeSuite) TestPendingClaimsAreExclusiveAndChecked() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		sctx := f.as(ctx, f.service)
+		dbPool := f.svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+		db := dbPool.DB(tenancy.WithSkipEnforcement(ctx), false)
+
+		newPerson := func(prefix string) principal {
+			created, err := f.client.Create(sctx, &profilev1.CreateRequest{
+				Type: profilev1.ProfileType_PERSON, Contact: randomEmail(prefix),
+			})
+			require.NoError(t, err)
+			return f.addPerson(ctx, created.GetData().GetId(), f.homeTenant, f.homePart, "")
+		}
+		first, second := newPerson("first"), newPerson("second")
+
+		email := randomEmail("shared")
+		_, err := f.client.AddContact(
+			f.as(ctx, first),
+			&profilev1.AddContactRequest{Id: first.profileID, Contact: email},
+		)
+		require.NoError(t, err)
+		contactID := f.unlinkedContactID(ctx, email)
+
+		_, err = f.client.AddContact(
+			f.as(ctx, second),
+			&profilev1.AddContactRequest{Id: second.profileID, Contact: email},
+		)
+		require.Error(t, err, "a second person displaced a fresh wait")
+		assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(err))
+		assert.Equal(t, first.profileID, f.storedContact(ctx, contactID).PendingProfileID)
+
+		// A platform-issued code is not the waiting person's to check.
+		platformCode, err := f.client.CreateContactVerification(sctx, &profilev1.CreateContactVerificationRequest{
+			Id: util.IDString(), ContactId: contactID, Code: "135790",
+		})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, platformCode.GetId())
+		_, err = f.client.CheckVerification(f.as(ctx, first), &profilev1.CheckVerificationRequest{
+			Id: platformCode.GetId(), Code: "135790",
+		})
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+		// A stale wait can be taken over.
+		require.NoError(t, db.Exec("UPDATE contacts SET pending_since = ? WHERE id = ?",
+			time.Now().UTC().Add(-models.ContactPendingTakeover-time.Minute), contactID).Error)
+		_, err = f.client.AddContact(
+			f.as(ctx, second),
+			&profilev1.AddContactRequest{Id: second.profileID, Contact: email},
+		)
+		require.NoError(t, err)
+		assert.Equal(t, second.profileID, f.storedContact(ctx, contactID).PendingProfileID)
+
+		// Linking a pending contact needs it to be linked to nobody.
+		contacts := repository.NewContactRepository(ctx, dbPool, f.svc.WorkManager())
+		require.NoError(t, db.Exec("UPDATE contacts SET profile_id = ? WHERE id = ?", first.profileID, contactID).Error)
+		linked, err := contacts.LinkPending(ctx, contactID, second.profileID)
+		require.NoError(t, err)
+		assert.False(t, linked)
+		assert.Equal(t, first.profileID, f.storedContact(ctx, contactID).ProfileID)
 	})
 }

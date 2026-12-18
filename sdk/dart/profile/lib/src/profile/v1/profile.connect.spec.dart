@@ -115,6 +115,22 @@ abstract final class ProfileService {
     profilev1profile.CheckVerificationResponse.new,
   );
 
+  /// ReclaimContact gives a contact back to the person who has just proven
+  /// they control it, when its link to a profile was made before link
+  /// sources were recorded and never proven. When the profile was created
+  /// with the contact, or holds no other contact, the link is confirmed in
+  /// place. Otherwise the contact was added later: it moves to a new profile
+  /// for that person, and the profile it left is told through its other
+  /// contacts. Either way the change is recorded as a
+  /// profile.contact_reclaimed fact. Platform services only (the sign-in
+  /// service, after a code it issued was checked).
+  static const reclaimContact = connect.Spec(
+    '/$name/ReclaimContact',
+    connect.StreamType.unary,
+    profilev1profile.ReclaimContactRequest.new,
+    profilev1profile.ReclaimContactResponse.new,
+  );
+
   /// RemoveContact removes a contact from a profile.
   static const removeContact = connect.Spec(
     '/$name/RemoveContact',

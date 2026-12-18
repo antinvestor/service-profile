@@ -26,6 +26,7 @@ import (
 
 	"github.com/antinvestor/service-profile/apps/default/service/authz"
 	"github.com/antinvestor/service-profile/apps/default/service/business"
+	"github.com/antinvestor/service-profile/apps/default/service/models"
 	"github.com/antinvestor/service-profile/pkg/errorutil"
 )
 
@@ -94,7 +95,8 @@ func (ps *ProfileServer) authorizeVerificationRequest(
 	if err != nil {
 		return "", errorutil.CleanErr(err)
 	}
-	return contact.ProfileID, authorizeOwnedChange(ctx, contact.ProfileID)
+	owner := contactOwner(contact)
+	return owner, authorizeOwnedChange(ctx, owner)
 }
 
 // authorizeVerificationCheck admits a platform service, or a person checking
@@ -112,7 +114,13 @@ func (ps *ProfileServer) authorizeVerificationCheck(ctx context.Context, verific
 	if err != nil {
 		return "", errorutil.CleanErr(err)
 	}
-	return contact.ProfileID, authorizeOwnedChange(ctx, contact.ProfileID)
+	owner := contactOwner(contact)
+	if owner != verification.ProfileID {
+		// The code was sent for another profile than the one the contact
+		// now belongs to or waits for.
+		return "", connect.NewError(connect.CodePermissionDenied, msgNotOwnProfile)
+	}
+	return owner, authorizeOwnedChange(ctx, owner)
 }
 
 // authorizeRelationshipDelete admits a platform service under its grant, or
@@ -131,6 +139,15 @@ func (ps *ProfileServer) authorizeRelationshipDelete(ctx context.Context, relati
 		owner = relationship.ParentObjectID
 	}
 	return owner, authorizeOwnedChange(ctx, owner)
+}
+
+// contactOwner is the profile a contact belongs to or, while it is linked to
+// none, the profile waiting for it.
+func contactOwner(contact *models.Contact) string {
+	if contact.ProfileID != "" {
+		return contact.ProfileID
+	}
+	return contact.PendingProfileID
 }
 
 // subjectOf returns the caller's subject, "" without claims.
