@@ -100,6 +100,9 @@ const (
 	// ProfileServiceResolveAccountsProcedure is the procedure name of the ProfileService's
 	// ResolveAccounts RPC.
 	ProfileServiceResolveAccountsProcedure = "/profile.v1.ProfileService/ResolveAccounts"
+	// ProfileServiceEnsureBotProfileProcedure is the procedure name of the ProfileService's
+	// EnsureBotProfile RPC.
+	ProfileServiceEnsureBotProfileProcedure = "/profile.v1.ProfileService/EnsureBotProfile"
 )
 
 var (
@@ -281,6 +284,14 @@ var (
 			IdempotencyLevel: connect.IdempotencyNoSideEffects,
 		}
 	})
+	profileServiceEnsureBotProfileSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType:       connect.StreamTypeUnary,
+			Schema:           v1.File_profile_v1_profile_proto.Services().ByName("ProfileService").Methods().ByName("EnsureBotProfile"),
+			Procedure:        ProfileServiceEnsureBotProfileProcedure,
+			IdempotencyLevel: connect.IdempotencyIdempotent,
+		}
+	})
 )
 
 // ProfileServiceClient is a client for the profile.v1.ProfileService service.
@@ -345,6 +356,12 @@ type ProfileServiceClient interface {
 	// them. Service-to-service only (account_resolve is bound to ROLE_SERVICE
 	// alone); unknown addresses are omitted from the response.
 	ResolveAccounts(context.Context, *v1.ResolveAccountsRequest) (*v1.ResolveAccountsResponse, error)
+	// EnsureBotProfile creates the bot profile a service account acts as,
+	// under the profile id tenancy holds for the account, and returns the
+	// existing one when it is already there. An id held by a profile that is
+	// not a bot is refused. Tenancy calls it from its client sync, so every
+	// service account has its bot profile without a migration.
+	EnsureBotProfile(context.Context, *v1.EnsureBotProfileRequest) (*v1.EnsureBotProfileResponse, error)
 }
 
 // NewProfileServiceClient constructs a client for the profile.v1.ProfileService service. Multiple
@@ -477,6 +494,12 @@ type ProfileServiceHandler interface {
 	// them. Service-to-service only (account_resolve is bound to ROLE_SERVICE
 	// alone); unknown addresses are omitted from the response.
 	ResolveAccounts(context.Context, *v1.ResolveAccountsRequest) (*v1.ResolveAccountsResponse, error)
+	// EnsureBotProfile creates the bot profile a service account acts as,
+	// under the profile id tenancy holds for the account, and returns the
+	// existing one when it is already there. An id held by a profile that is
+	// not a bot is refused. Tenancy calls it from its client sync, so every
+	// service account has its bot profile without a migration.
+	EnsureBotProfile(context.Context, *v1.EnsureBotProfileRequest) (*v1.EnsureBotProfileResponse, error)
 }
 
 // RegisterProfileServiceHandler registers svc as the profile.v1.ProfileService implementation on
@@ -508,6 +531,7 @@ func RegisterProfileServiceHandler(server *connect.Server, svc ProfileServiceHan
 		connect.Method{Spec: profileServiceGetByIDAndPartitionSpec(), Handler: adapter.getByIDAndPartition},
 		connect.Method{Spec: profileServicePropertyHistorySpec(), Handler: adapter.propertyHistory},
 		connect.Method{Spec: profileServiceResolveAccountsSpec(), Handler: adapter.resolveAccounts},
+		connect.Method{Spec: profileServiceEnsureBotProfileSpec(), Handler: adapter.ensureBotProfile},
 	)
 }
 
@@ -655,6 +679,10 @@ func (UnimplementedProfileServiceHandler) PropertyHistory(context.Context, *v1.P
 
 func (UnimplementedProfileServiceHandler) ResolveAccounts(context.Context, *v1.ResolveAccountsRequest) (*v1.ResolveAccountsResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.ResolveAccounts is not implemented")
+}
+
+func (UnimplementedProfileServiceHandler) EnsureBotProfile(context.Context, *v1.EnsureBotProfileRequest) (*v1.EnsureBotProfileResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.EnsureBotProfile is not implemented")
 }
 
 type profileServiceClient struct {
@@ -848,6 +876,14 @@ func (c *profileServiceClient) PropertyHistory(ctx context.Context, req *v1.Prop
 func (c *profileServiceClient) ResolveAccounts(ctx context.Context, req *v1.ResolveAccountsRequest) (*v1.ResolveAccountsResponse, error) {
 	var res v1.ResolveAccountsResponse
 	if err := c.client.CallUnary(ctx, profileServiceResolveAccountsSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *profileServiceClient) EnsureBotProfile(ctx context.Context, req *v1.EnsureBotProfileRequest) (*v1.EnsureBotProfileResponse, error) {
+	var res v1.EnsureBotProfileResponse
+	if err := c.client.CallUnary(ctx, profileServiceEnsureBotProfileSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -1125,6 +1161,18 @@ func (h profileServiceHandler) resolveAccounts(ctx context.Context, _ connect.Sp
 		return err
 	}
 	res, err := h.svc.ResolveAccounts(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h profileServiceHandler) ensureBotProfile(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.EnsureBotProfileRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.EnsureBotProfile(ctx, &req)
 	if err != nil {
 		return err
 	}

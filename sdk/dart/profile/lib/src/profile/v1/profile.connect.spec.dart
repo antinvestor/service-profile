@@ -225,4 +225,17 @@ abstract final class ProfileService {
     profilev1profile.ResolveAccountsResponse.new,
     idempotency: connect.Idempotency.noSideEffects,
   );
+
+  /// EnsureBotProfile creates the bot profile a service account acts as,
+  /// under the profile id tenancy holds for the account, and returns the
+  /// existing one when it is already there. An id held by a profile that is
+  /// not a bot is refused. Tenancy calls it from its client sync, so every
+  /// service account has its bot profile without a migration.
+  static const ensureBotProfile = connect.Spec(
+    '/$name/EnsureBotProfile',
+    connect.StreamType.unary,
+    profilev1profile.EnsureBotProfileRequest.new,
+    profilev1profile.EnsureBotProfileResponse.new,
+    idempotency: connect.Idempotency.idempotent,
+  );
 }
