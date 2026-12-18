@@ -42,12 +42,19 @@ func (ts *SettingsTestSuite) migrationFixture(t *testing.T, dep *definition.Depe
 func (f *migrationFixture) run(
 	ctx context.Context, ring *secrets.KeyRing,
 ) (business.SecretMigrationResult, error) {
+	return f.runFor(ctx, ring, business.SensitiveSettings())
+}
+
+// runFor runs the step for the given list instead of the platform's.
+func (f *migrationFixture) runFor(
+	ctx context.Context, ring *secrets.KeyRing, matches []business.SettingMatch,
+) (business.SecretMigrationResult, error) {
 	workMan := f.svc.WorkManager()
 	return business.NewSecretMigrator(
 		repository.NewReferenceRepository(ctx, f.pool, workMan),
 		repository.NewSettingValRepository(ctx, f.pool, workMan),
 		repository.NewSettingAuditRepository(ctx, f.pool, workMan),
-		f.ts.NewBox(ctx, f.svc, ring), business.SensitiveSettings(),
+		f.ts.NewBox(ctx, f.svc, ring), matches,
 	).Run(ctx)
 }
 
@@ -332,6 +339,52 @@ func (ts *SettingsTestSuite) TestBlankUnkeyedFingerprints_WaitsForTheSealedCopy(
 		require.NoError(t, err)
 		require.EqualValues(t, 1, changed)
 		require.Empty(t, f.fingerprints(t, audit)[1])
+	})
+}
+
+// A deleted value still in plain text keeps the setting's trail as it is,
+// until that value is cleared too.
+func (ts *SettingsTestSuite) TestBlankUnkeyedFingerprints_WaitsForDeletedPlainValues() {
+	ts.WithTestDependancies(ts.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := ts.migrationFixture(t, dep)
+		a := ts.seedPartition(f.ctx, f.svc)
+		ref, val := f.store(a.owner, t, fincraKey("gone"), "one")
+		audit := f.audit(t, ref, models.AuditActionCreate, false, "", secrets.PlainFingerprint("one"))
+		require.NoError(t, f.pool.DB(f.system, false).Delete(&models.SettingVal{}, "id = ?", val.GetID()).Error)
+		repo := repository.NewSettingAuditRepository(f.ctx, f.pool, f.svc.WorkManager())
+
+		changed, err := repo.BlankUnkeyedFingerprints(f.system, ref.GetID())
+		require.NoError(t, err)
+		require.Zero(t, changed)
+		require.NotEmpty(t, f.fingerprints(t, audit)[1])
+
+		require.NoError(t, f.pool.DB(f.system, false).Unscoped().Model(&models.SettingVal{}).
+			Where("id = ?", val.GetID()).UpdateColumn("detail", "").Error)
+		changed, err = repo.BlankUnkeyedFingerprints(f.system, ref.GetID())
+		require.NoError(t, err)
+		require.EqualValues(t, 1, changed)
+		require.Empty(t, f.fingerprints(t, audit)[1])
+	})
+}
+
+// A match that names a setting takes only that one: settings sharing its
+// module and object but not its name are left as they are.
+func (ts *SettingsTestSuite) TestSecretMigration_AMatchWithANameTakesOnlyThatSetting() {
+	ts.WithTestDependancies(ts.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := ts.migrationFixture(t, dep)
+		a := ts.seedPartition(f.ctx, f.svc)
+		_, named := f.store(a.owner, t, fincraKey(" Token "), "named-credential")
+		_, other := f.store(a.owner, t, fincraKey("route"), "other-value")
+
+		result, err := f.runFor(f.ctx, ts.FreshKeyRing(),
+			[]business.SettingMatch{{Module: "fincra", Object: "fincra", Name: "token"}})
+		require.NoError(t, err)
+		require.Empty(t, result.Failed)
+		require.Equal(t, 1, result.Sealed)
+		require.True(t, f.raw(t, named).Secret)
+		require.Empty(t, f.raw(t, named).Detail)
+		require.False(t, f.raw(t, other).Secret)
+		require.Equal(t, "other-value", f.raw(t, other).Detail)
 	})
 }
 

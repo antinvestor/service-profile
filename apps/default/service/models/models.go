@@ -7,6 +7,7 @@ import (
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 	"github.com/pitabwire/frame/v3/data"
+	"github.com/pitabwire/frame/v3/tenancy"
 	"github.com/pitabwire/util"
 
 	"github.com/antinvestor/service-profile/apps/default/config"
@@ -48,8 +49,11 @@ func ProfileTypeIDToEnum(profileTypeID uint) profilev1.ProfileType {
 	return profilev1.ProfileType_PERSON
 }
 
+// ProfileType is global reference data: every caller reads the same rows,
+// so it is not tenancy-scoped.
 type ProfileType struct {
 	data.BaseModel
+	tenancy.UnscopedMarker
 	UID         uint `sql:"unique"`
 	Name        string
 	Description string
@@ -190,8 +194,10 @@ type VerificationAttempt struct {
 	RequestID string `gorm:"type:varchar(50)"`
 }
 
+// Country is global reference data, read by every caller.
 type Country struct {
 	data.BaseModel
+	tenancy.UnscopedMarker
 	ISO3         string `gorm:"unique"`
 	ISO2         string `              sql:"unique"`
 	Name         string
@@ -225,8 +231,10 @@ type ProfileAddress struct {
 	Profile   *Profile
 }
 
+// RelationshipType is global reference data, read by every caller.
 type RelationshipType struct {
 	data.BaseModel
+	tenancy.UnscopedMarker
 	UID         uint `sql:"unique"`
 	Name        string
 	Description string
