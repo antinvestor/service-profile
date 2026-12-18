@@ -2,12 +2,14 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
 	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/workerpool"
+	"gorm.io/gorm"
 
 	"github.com/antinvestor/service-profile/apps/default/service/models"
 )
@@ -91,6 +93,54 @@ func (cr *contactRepository) GetByLookupToken(
 	}
 
 	return contactList, nil
+}
+
+// Errors DelinkKeepingOne reports.
+var (
+	ErrLastContact      = connect.NewError(connect.CodeFailedPrecondition, "a profile must keep at least one contact")
+	ErrContactNotLinked = connect.NewError(connect.CodeNotFound, "contact not found")
+	ErrProfileChanged   = connect.NewError(connect.CodeAborted, "the profile changed; try again")
+)
+
+func (cr *contactRepository) DelinkKeepingOne(ctx context.Context, contactID, profileID string) error {
+	return cr.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		var versions []int64
+		if err := tx.Table("profiles").Where("id = ? AND deleted_at IS NULL", profileID).
+			Pluck("version", &versions).Error; err != nil {
+			return err
+		}
+		if len(versions) != 1 {
+			return ErrContactNotLinked
+		}
+		// Claim the profile: a concurrent removal on it claims the same
+		// version and changes nothing.
+		res := tx.Table("profiles").Where("id = ? AND version = ?", profileID, versions[0]).
+			Updates(map[string]any{"version": gorm.Expr("version + 1"), "modified_at": time.Now().UTC()})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return ErrProfileChanged
+		}
+		var linked int64
+		if err := tx.Table("contacts").Where("profile_id = ? AND deleted_at IS NULL", profileID).
+			Count(&linked).Error; err != nil {
+			return err
+		}
+		if linked <= 1 {
+			return ErrLastContact
+		}
+		// Table, not Model: a zero model would get a generated id from its hooks.
+		res = tx.Table("contacts").Where("id = ? AND profile_id = ? AND deleted_at IS NULL", contactID, profileID).
+			Updates(map[string]any{"profile_id": "", "modified_at": time.Now().UTC()})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return ErrContactNotLinked
+		}
+		return nil
+	})
 }
 
 func (cr *contactRepository) DelinkFromProfile(ctx context.Context, id, profileID string) (*models.Contact, error) {

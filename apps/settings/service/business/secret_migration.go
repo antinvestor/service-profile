@@ -133,7 +133,7 @@ func (m *SecretMigrator) migrate(ctx context.Context, match SettingMatch, result
 	}
 
 	// Only now: the sealed values are committed, and the query skips any
-	// setting that still has a value in plain text.
+	// setting that still has a value in plain text, deleted ones included.
 	blanked, err := m.auditRepo.BlankUnkeyedFingerprints(ctx, ids...)
 	result.FingerprintsBlanked += blanked
 	if err != nil {

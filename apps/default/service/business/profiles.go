@@ -2,6 +2,7 @@ package business
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"strings"
@@ -747,6 +748,13 @@ func (pb *profileBusiness) AddContact(
 		}
 	}
 
+	// The code this sends counts against the request limits before
+	// anything is written.
+	if err := pb.contactBusiness.TakeCodeRequest(ctx,
+		pb.contactBusiness.ContactIDForDetail(ctx, request.GetContact())); err != nil {
+		return nil, "", err
+	}
+
 	extrasMap := data.JSONMap{}
 
 	resp, contactErr := pb.contactBusiness.CreateContact(
@@ -764,7 +772,7 @@ func (pb *profileBusiness) AddContact(
 		return nil, "", linkErr
 	}
 
-	verificationID, verifyErr := pb.VerifyContact(ctx, resp.GetID(), "", "", 0)
+	verificationID, verifyErr := pb.sendCode(ctx, resp, "", "", 0)
 	if verifyErr != nil {
 		return nil, "", verifyErr
 	}
@@ -781,24 +789,7 @@ func (pb *profileBusiness) RemoveContact(
 	ctx context.Context,
 	profileID, contactID string,
 ) (*profilev1.ProfileObject, error) {
-	contacts, err := pb.contactBusiness.GetByProfile(ctx, profileID)
-	if err != nil {
-		return nil, err
-	}
-	linked := false
-	for _, c := range contacts {
-		if c.GetID() == contactID {
-			linked = true
-			break
-		}
-	}
-	if !linked {
-		return nil, connect.NewError(connect.CodeNotFound, ErrContactNotFound.Error()).WithCause(ErrContactNotFound)
-	}
-	if len(contacts) == 1 {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, "a profile must keep at least one contact")
-	}
-	if _, err = pb.contactBusiness.RemoveContact(ctx, contactID, profileID); err != nil {
+	if err := pb.contactBusiness.RemoveContactKeepingOne(ctx, contactID, profileID); err != nil {
 		return nil, err
 	}
 	return pb.GetByID(ctx, profileID)
@@ -880,7 +871,19 @@ func (pb *profileBusiness) VerifyContact(
 	if err != nil {
 		return "", err
 	}
+	if err = pb.contactBusiness.TakeCodeRequest(ctx, contact.GetID()); err != nil {
+		return "", err
+	}
+	return pb.sendCode(ctx, contact, verificationID, code, expiryDuration)
+}
 
+// sendCode issues a code for a contact whose request was already counted.
+func (pb *profileBusiness) sendCode(
+	ctx context.Context,
+	contact *models.Contact,
+	verificationID, code string,
+	expiryDuration time.Duration,
+) (string, error) {
 	verification, err := pb.contactBusiness.VerifyContact(
 		ctx,
 		contact,
@@ -893,6 +896,16 @@ func (pb *profileBusiness) VerifyContact(
 	}
 
 	return verification.GetID(), nil
+}
+
+// defaultVerificationMaxAttempts applies when the configuration sets none.
+const defaultVerificationMaxAttempts = 5
+
+func (pb *profileBusiness) maxVerificationAttempts() int {
+	if pb.cfg != nil && pb.cfg.VerificationMaxAttempts > 0 {
+		return pb.cfg.VerificationMaxAttempts
+	}
+	return defaultVerificationMaxAttempts
 }
 
 func (pb *profileBusiness) CheckVerification(
@@ -915,6 +928,17 @@ func (pb *profileBusiness) CheckVerification(
 
 	verificationAttempts := len(attempts) + 1
 
+	// Every check is counted on the verification row before the code is
+	// compared; past the limit no code succeeds, whoever checks it.
+	limit := pb.maxVerificationAttempts()
+	counted, spendErr := pb.contactBusiness.SpendVerificationAttempt(ctx, verificationID, limit)
+	if spendErr != nil {
+		return 0, false, spendErr
+	}
+	if !counted && verificationAttempts <= limit {
+		verificationAttempts = limit + 1
+	}
+
 	deviceID := ""
 	claim := security.ClaimsFromContext(ctx)
 	if claim != nil {
@@ -932,10 +956,10 @@ func (pb *profileBusiness) CheckVerification(
 
 	newAttempt.GenID(ctx)
 
-	codeMatches := false
-	if verification.Code == code {
-		newAttempt.State = "Success"
-		codeMatches = true
+	codeMatches := counted && verification.Code != "" &&
+		subtle.ConstantTimeCompare([]byte(verification.Code), []byte(code)) == 1
+	if codeMatches {
+		newAttempt.State = events.AttemptStateSuccess
 	}
 
 	eventErr := pb.eventsMan.Emit(ctx, events.VerificationAttemptEventHandlerName, newAttempt)
