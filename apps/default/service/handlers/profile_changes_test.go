@@ -837,7 +837,15 @@ func (s *ProfileChangeSuite) TestSelfServiceCodesAreShortLived() {
 
 		lifetime := time.Until(f.storedVerification(ctx, added.GetVerificationId()).ExpiresAt)
 		assert.Positive(t, lifetime)
-		assert.LessOrEqual(t, lifetime, 15*time.Minute)
+		assert.LessOrEqual(t, lifetime, 15*time.Minute, "a person's code lasts as long as a platform code")
+
+		// A platform service asking without an expiry keeps the long default.
+		contactID := f.contactID(ctx, f.victimContacts[0])
+		sent, err := f.client.CreateContactVerification(f.as(ctx, f.service),
+			&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, sent.GetId())
+		assert.Greater(t, time.Until(f.storedVerification(ctx, sent.GetId()).ExpiresAt), time.Hour)
 	})
 }
 
@@ -903,7 +911,7 @@ func (s *ProfileChangeSuite) TestRemovingContactsKeepsOne() {
 	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
 		f := s.newChangeFixture(t, dep)
 		ctx := t.Context()
-		for range 7 {
+		for range 15 {
 			f.addVictimContact(ctx)
 		}
 
@@ -911,7 +919,7 @@ func (s *ProfileChangeSuite) TestRemovingContactsKeepsOne() {
 		for _, d := range f.victimContacts {
 			ids = append(ids, f.contactID(ctx, d))
 		}
-		require.Len(t, ids, 8)
+		require.Len(t, ids, 16)
 
 		start := make(chan struct{})
 		var wg sync.WaitGroup
@@ -924,5 +932,83 @@ func (s *ProfileChangeSuite) TestRemovingContactsKeepsOne() {
 		close(start)
 		wg.Wait()
 		assert.NotEmpty(t, f.victimProfile(ctx).GetContacts(), "concurrent removals left the profile without a contact")
+	})
+}
+
+// TestNewCodeReplacesEarlierCodes: asking for a new code ends the earlier
+// ones for that contact.
+func (s *ProfileChangeSuite) TestNewCodeReplacesEarlierCodes() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		contactID := f.contactID(ctx, f.victimContacts[0])
+
+		first, err := f.client.CreateContactVerification(f.as(ctx, f.victim),
+			&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, first.GetId())
+		firstCode := f.storedVerification(ctx, first.GetId()).Code
+
+		second, err := f.client.CreateContactVerification(f.as(ctx, f.victim),
+			&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, second.GetId())
+		secondCode := f.storedVerification(ctx, second.GetId()).Code
+
+		old, err := f.client.CheckVerification(f.as(ctx, f.victim),
+			&profilev1.CheckVerificationRequest{Id: first.GetId(), Code: firstCode})
+		require.NoError(t, err)
+		assert.False(t, old.GetSuccess(), "an earlier code still works after a new one was issued")
+
+		current, err := f.client.CheckVerification(f.as(ctx, f.victim),
+			&profilev1.CheckVerificationRequest{Id: second.GetId(), Code: secondCode})
+		require.NoError(t, err)
+		assert.True(t, current.GetSuccess())
+	})
+}
+
+// TestCodeRequestsAreLimited: a person can ask for three codes per contact
+// and five overall every 15 minutes; codes AddContact sends count, and a
+// refused AddContact writes nothing. Platform services are not limited.
+func (s *ProfileChangeSuite) TestCodeRequestsAreLimited() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		vctx := f.as(ctx, f.victim)
+
+		detail := randomEmail("limited")
+		_, err := f.client.AddContact(vctx, &profilev1.AddContactRequest{Id: f.victim.profileID, Contact: detail})
+		require.NoError(t, err)
+		contactID := f.contactID(ctx, detail)
+		request := func(p principal) error {
+			_, rErr := f.client.CreateContactVerification(f.as(ctx, p),
+				&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID})
+			return rErr
+		}
+		require.NoError(t, request(f.victim))
+		require.NoError(t, request(f.victim))
+		err = request(f.victim)
+		require.Error(t, err, "a fourth code for one contact within 15 minutes")
+		assert.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+
+		for range 5 {
+			require.NoError(t, request(f.service), "platform services are not limited")
+		}
+
+		// Per person: three codes so far (the refused one is not counted);
+		// two more contacts make five, and the next is refused and its
+		// contact not added.
+		for range 2 {
+			_, err = f.client.AddContact(vctx, &profilev1.AddContactRequest{
+				Id: f.victim.profileID, Contact: randomEmail("more"),
+			})
+			require.NoError(t, err)
+		}
+		refused := randomEmail("refused")
+		_, err = f.client.AddContact(vctx, &profilev1.AddContactRequest{Id: f.victim.profileID, Contact: refused})
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeResourceExhausted, connect.CodeOf(err))
+		_, err = f.client.GetByContact(f.as(ctx, f.service), &profilev1.GetByContactRequest{Contact: refused})
+		require.Error(t, err, "a refused AddContact still wrote the contact")
 	})
 }

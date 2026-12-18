@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 	"github.com/pitabwire/frame/v3/data"
@@ -79,6 +80,13 @@ type VerificationRepository interface {
 	// counted; once the limit is reached no check is.
 	SpendAttempt(ctx context.Context, verificationID string, limit int) (bool, error)
 	SaveAttempt(ctx context.Context, verificationAttempt *models.VerificationAttempt) error
+	// ExpireEarlier ends every unverified, unexpired verification of
+	// contactID issued before issuedAt: a new code replaces the earlier ones.
+	ExpireEarlier(ctx context.Context, contactID string, issuedAt time.Time) error
+	// TakeRequest counts one code request under key, a key that names its
+	// own window, while fewer than limit have been counted. It reports
+	// whether the request was counted.
+	TakeRequest(ctx context.Context, key string, limit int, windowEnd time.Time) (bool, error)
 }
 
 type RosterRepository interface {
