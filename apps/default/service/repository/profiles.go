@@ -137,6 +137,39 @@ func (pr *profileRepository) CreateWithAccount(
 	})
 }
 
+// platformProfileUnstampedColumns are the tenancy columns a platform profile
+// leaves NULL. BaseModel stamps them from the caller's claims on create, so
+// the insert omits them.
+//
+//nolint:gochecknoglobals // immutable column list
+var platformProfileUnstampedColumns = []string{"tenant_id", "partition_id", "access_id"}
+
+// CreatePlatformProfile persists a platform profile with NULL tenant,
+// partition and access, and stages its facts, in one transaction (see the
+// interface). ctx must be allowed to write rows outside its own tenancy.
+func (pr *profileRepository) CreatePlatformProfile(
+	ctx context.Context,
+	profile *models.Profile,
+	facts func(*models.Profile) []*outbox.Event,
+) error {
+	profile.GenID(ctx)
+
+	return pr.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit(platformProfileUnstampedColumns...).Create(profile).Error; err != nil {
+			return err
+		}
+		// The create hooks stamped the caller's tenancy on the struct; the
+		// row has none.
+		profile.TenantID, profile.PartitionID, profile.AccessID = "", "", ""
+		for _, evt := range facts(profile) {
+			if err := outbox.Enqueue(tx, evt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // Merge folds merging into target in one transaction (see the interface).
 func (pr *profileRepository) Merge(
 	ctx context.Context,

@@ -75,6 +75,7 @@ class service_profile implements Namespace {
     granted_settings_manage: (profile_user | service_profile)[]
     granted_settings_view: (profile_user | service_profile)[]
     granted_account_resolve: (profile_user | service_profile)[]
+    granted_bot_profile_ensure: (profile_user | service_profile)[]
   }
 
   permits = {
@@ -184,6 +185,9 @@ class service_profile implements Namespace {
     account_resolve: (ctx: Context): boolean =>
       this.related.service.includes(ctx.subject) ||
       this.related.granted_account_resolve.includes(ctx.subject),
+
+    bot_profile_ensure: (ctx: Context): boolean =>
+      this.related.granted_bot_profile_ensure.includes(ctx.subject),
   }
 }
 `
