@@ -607,7 +607,8 @@ class SetRequest extends $pb.GeneratedMessage {
 
   /// Store the value as a secret (requires setting_secret_manage). A setting
   /// that is already secret stays secret whatever this flag says, and
-  /// replacing its value also requires setting_secret_manage.
+  /// replacing its value also requires setting_secret_manage. The service
+  /// treats the credentials it knows as secret whatever this flag says.
   @$pb.TagNumber(3)
   $core.bool get secret => $_getBF(2);
   @$pb.TagNumber(3)
@@ -958,13 +959,14 @@ class SettingsServiceApi {
           ctx, 'SettingsService', 'Search', request, SearchResponse());
 
   /// Set creates or updates a setting value.
-  /// Creates a new setting if it doesn't exist, updates if it does.
+  /// Creates a new setting if it doesn't exist, updates if it does. Writing a
+  /// secret or protected setting also requires setting_secret_manage.
   $async.Future<SetResponse> set($pb.ClientContext? ctx, SetRequest request) =>
       _client.invoke<SetResponse>(
           ctx, 'SettingsService', 'Set', request, SetResponse());
 
-  /// Delete removes a setting and its value. Deleting a secret setting also
-  /// requires setting_secret_manage.
+  /// Delete removes a setting and its value. Deleting a secret or protected
+  /// setting also requires setting_secret_manage.
   $async.Future<DeleteResponse> delete(
           $pb.ClientContext? ctx, DeleteRequest request) =>
       _client.invoke<DeleteResponse>(

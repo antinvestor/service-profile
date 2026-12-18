@@ -40,6 +40,7 @@ func SensitiveSettings() []SettingMatch {
 		{Module: "Fincra"},
 		{Module: "Pawapay"},
 		{Module: "Paysafe"},
+		{Module: "dodo"},
 		{Module: "Yellowcard"},
 		{Module: "polar"},
 		{Module: "Airtel"},

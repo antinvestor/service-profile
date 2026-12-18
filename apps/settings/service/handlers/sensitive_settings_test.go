@@ -30,6 +30,12 @@ func sensitiveKeys() map[string]*settingsv1.Setting {
 		"paysafe connection": {
 			Name: "tenant:t1", Object: "Paysafe", ObjectId: "Default", Module: "Paysafe",
 		},
+		"paysafe connection of a partition": {
+			Name: "tenant:t1/partition:p1", Object: "Paysafe", ObjectId: "Default", Module: "Paysafe",
+		},
+		"dodo connection": {
+			Name: "tenant:t1/partition:p1", Object: "dodo", ObjectId: "dodo", Module: "dodo",
+		},
 		"without object": {
 			Name: "tenant:t2", Module: "Paysafe",
 		},

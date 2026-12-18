@@ -70,7 +70,8 @@ extension type SettingsServiceClient (connect.Transport _transport) {
   }
 
   /// Set creates or updates a setting value.
-  /// Creates a new setting if it doesn't exist, updates if it does.
+  /// Creates a new setting if it doesn't exist, updates if it does. Writing a
+  /// secret or protected setting also requires setting_secret_manage.
   Future<settingsv1settings.SetResponse> set(
     settingsv1settings.SetRequest input, {
     connect.Headers? headers,
@@ -88,8 +89,8 @@ extension type SettingsServiceClient (connect.Transport _transport) {
     );
   }
 
-  /// Delete removes a setting and its value. Deleting a secret setting also
-  /// requires setting_secret_manage.
+  /// Delete removes a setting and its value. Deleting a secret or protected
+  /// setting also requires setting_secret_manage.
   Future<settingsv1settings.DeleteResponse> delete(
     settingsv1settings.DeleteRequest input, {
     connect.Headers? headers,

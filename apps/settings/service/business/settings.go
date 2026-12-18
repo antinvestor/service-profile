@@ -289,10 +289,11 @@ func (nb *settingsBusiness) writeValue(
 }
 
 // requireRestrictedWrite allows storing, replacing or deleting a secret or a
-// protected setting (see protectedSettings): the caller needs setting_secret_manage (else PermissionDenied) and, being a
-// person, a login from the last five minutes (else Unauthenticated "fresh
-// login required", which clients answer by re-authenticating and retrying).
-// Service accounts are exempt from the login check.
+// protected setting (see protectedSettings): the caller needs
+// setting_secret_manage (else PermissionDenied) and, being a person, a login
+// from the last five minutes (else Unauthenticated "fresh login required",
+// which clients answer by re-authenticating and retrying). Service accounts
+// are exempt from the login check.
 func (nb *settingsBusiness) requireRestrictedWrite(ctx context.Context) error {
 	if err := nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
 		return err
