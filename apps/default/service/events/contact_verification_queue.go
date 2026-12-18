@@ -9,6 +9,7 @@ import (
 	"buf.build/gen/go/antinvestor/notification/connectrpc/go/v2/notification/v1/notificationv1connect"
 	notificationv1 "buf.build/gen/go/antinvestor/notification/protocolbuffers/go/notification/v1"
 	"github.com/pitabwire/frame/v3/data"
+	"github.com/pitabwire/frame/v3/tenancy"
 	"github.com/pitabwire/util"
 	"google.golang.org/protobuf/types/known/structpb"
 
@@ -18,6 +19,11 @@ import (
 )
 
 const VerificationEventHandlerName = "contact.verification.queue"
+
+// VerificationPrincipal is the SystemPrincipal under which verification
+// processing reaches a contact's codes and the contact in whatever partition
+// they are stored. It must be passed to frame.WithSystemPrincipalAllowGlobal.
+const VerificationPrincipal = "service_profile.contact_verification"
 
 type ContactVerificationQueue struct {
 	cfg              *config.ProfileConfig
@@ -82,6 +88,17 @@ func (vq *ContactVerificationQueue) Execute(ctx context.Context, payload any) er
 		}
 		logger.WithError(err).Error("failed to save verification")
 		return err
+	}
+
+	// A new code replaces the earlier ones for this contact, wherever they
+	// were stored.
+	if expireErr := vq.verificationRepo.ExpireEarlier(tenancy.WithSystemPrincipal(ctx, tenancy.SystemPrincipal{
+		ServiceName: VerificationPrincipal,
+		Reason:      "a new code replaces the earlier codes of a contact",
+		AllowGlobal: true,
+	}), verification.ContactID, verification.IssuedAt); expireErr != nil {
+		logger.WithError(expireErr).Error("failed to end earlier codes")
+		return expireErr
 	}
 
 	variables := make(data.JSONMap)

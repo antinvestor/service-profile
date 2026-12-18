@@ -2,8 +2,12 @@ package repository
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
+	"time"
 
+	"github.com/pitabwire/frame/v3/data"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
 	"github.com/pitabwire/frame/v3/workerpool"
@@ -68,6 +72,54 @@ func (vr *verificationRepository) SpendAttempt(ctx context.Context, verification
 		Where("id = ? AND attempts < ? AND deleted_at IS NULL", verificationID, limit).
 		Update("attempts", gorm.Expr("attempts + 1"))
 	return res.RowsAffected == 1, res.Error
+}
+
+func (vr *verificationRepository) ExpireEarlier(ctx context.Context, contactID string, issuedAt time.Time) error {
+	now := time.Now().UTC()
+	return vr.Pool().DB(ctx, false).Table("verifications").
+		Where("contact_id = ? AND expires_at > ? AND deleted_at IS NULL", contactID, now).
+		Where("issued_at IS NULL OR issued_at < ?", issuedAt).
+		Where("verified_at IS NULL OR verified_at < ?", time.Unix(0, 0).UTC()).
+		Updates(map[string]any{"expires_at": now, "modified_at": now}).Error
+}
+
+func (vr *verificationRepository) TakeRequest(
+	ctx context.Context,
+	key string,
+	limit int,
+	windowEnd time.Time,
+) (bool, error) {
+	db := vr.Pool().DB(ctx, false)
+	increment := func() (bool, error) {
+		res := db.Table("verification_request_counts").
+			Where("id = ? AND count < ?", requestCountID(key), limit).
+			Updates(map[string]any{"count": gorm.Expr("count + 1"), "modified_at": time.Now().UTC()})
+		return res.RowsAffected == 1, res.Error
+	}
+	counted, err := increment()
+	if err != nil || counted {
+		return counted, err
+	}
+	if limit < 1 {
+		return false, nil
+	}
+	row := &models.VerificationRequestCount{Count: 1, WindowEnd: windowEnd}
+	row.ID = requestCountID(key)
+	createErr := db.Create(row).Error
+	if createErr == nil {
+		return true, nil
+	}
+	if !data.ErrorIsDuplicateKey(createErr) {
+		return false, createErr
+	}
+	// Another request created the row first, or it is already full.
+	return increment()
+}
+
+// requestCountID fits a request key in an id column.
+func requestCountID(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])[:40]
 }
 
 func (vr *verificationRepository) SaveAttempt(
