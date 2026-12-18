@@ -386,6 +386,30 @@ message ResolveAccountsResponse {
   repeated AccountOwner data = 1;
 }
 
+// EnsureBotProfileRequest names the bot profile a service account acts as.
+message EnsureBotProfileRequest {
+  // The profile id tenancy holds for the service account: 20 to 40
+  // lowercase letters and digits (an xid, or a longer generated id).
+  string id = 1 [(buf.validate.field).string.pattern = "^[0-9a-z]{20,40}$"];
+  // The service account's OAuth client id.
+  string client_id = 2 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 255
+  ];
+  // The service account's name, used for the profile's name and handle.
+  string name = 3 [
+    (buf.validate.field).string.min_len = 1,
+    (buf.validate.field).string.max_len = 255
+  ];
+}
+
+// EnsureBotProfileResponse returns the bot profile.
+message EnsureBotProfileResponse {
+  ProfileObject data = 1;
+  // True when this call created the profile.
+  bool created = 2;
+}
+
 // The request message containing the information necessary to verify a contact
 message CreateContactVerificationRequest {
   string id = 1 [
@@ -659,7 +683,10 @@ service ProfileService {
       "address_manage",
       "relationship_view",
       "relationship_manage",
-      "account_resolve"
+      "account_resolve",
+      // Bound to no role, not even ROLE_SERVICE: granted by name to
+      // tenancy's service account only.
+      "bot_profile_ensure"
     ]
     role_bindings: [
       // People change their own profile, contacts and addresses through
@@ -1033,6 +1060,24 @@ service ProfileService {
       summary: "Resolve account owners"
       description: "Maps up to 500 chain account addresses to the profiles that own them. Service accounts only; addresses no profile owns are omitted."
       tags: "Accounts"
+    };
+  }
+
+  // EnsureBotProfile creates the bot profile a service account acts as,
+  // under the profile id tenancy holds for the account, and returns the
+  // existing one when it is already there. An id held by a profile that is
+  // not a bot is refused. Tenancy calls it from its client sync, so every
+  // service account has its bot profile without a migration.
+  rpc EnsureBotProfile(EnsureBotProfileRequest) returns (EnsureBotProfileResponse) {
+    option idempotency_level = IDEMPOTENT;
+    option (common.v1.method_permissions) = {
+      permissions: ["bot_profile_ensure"]
+    };
+    option (gnostic.openapi.v3.operation) = {
+      operation_id: "ensureBotProfile"
+      summary: "Ensure a service account's bot profile"
+      description: "Creates the bot profile under the given id when it is missing and returns it; returns the existing bot profile otherwise. Refuses an id held by a profile that is not a bot. Granted to tenancy's service account only."
+      tags: "Profiles"
     };
   }
 }

@@ -371,6 +371,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/profile.v1.DeleteRelationshipResponse'
+  /profile.v1.ProfileService/EnsureBotProfile:
+    post:
+      tags:
+        - Profiles
+        - profile.v1.ProfileService
+      summary: Ensure a service account's bot profile
+      description: Creates the bot profile under the given id when it is missing and returns it; returns the existing bot profile otherwise. Refuses an id held by a profile that is not a bot. Granted to tenancy's service account only.
+      operationId: ensureBotProfile
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/profile.v1.EnsureBotProfileRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/profile.v1.EnsureBotProfileResponse'
   /profile.v1.ProfileService/GetByContact:
     get:
       tags:
@@ -1856,6 +1896,45 @@ components:
           title: data
       title: DeleteRelationshipResponse
       additionalProperties: false
+    profile.v1.EnsureBotProfileRequest:
+      type: object
+      properties:
+        id:
+          type: string
+          title: id
+          pattern: ^[0-9a-z]{20,40}$
+          description: |-
+            The profile id tenancy holds for the service account: 20 to 40
+             lowercase letters and digits (an xid, or a longer generated id).
+        clientId:
+          type: string
+          title: client_id
+          maxLength: 255
+          minLength: 1
+          description: The service account's OAuth client id.
+        name:
+          type: string
+          title: name
+          maxLength: 255
+          minLength: 1
+          description: The service account's name, used for the profile's name and handle.
+      title: EnsureBotProfileRequest
+      additionalProperties: false
+      description: EnsureBotProfileRequest names the bot profile a service account acts as.
+    profile.v1.EnsureBotProfileResponse:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/profile.v1.ProfileObject'
+          title: data
+        created:
+          type: boolean
+          title: created
+          description: True when this call created the profile.
+      title: EnsureBotProfileResponse
+      additionalProperties: false
+      description: EnsureBotProfileResponse returns the bot profile.
     profile.v1.EntryItem:
       type: object
       properties:

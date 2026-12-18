@@ -22,6 +22,10 @@ const (
 	// PermissionAccountResolve maps chain addresses to profiles. It is bound
 	// to the service role only.
 	PermissionAccountResolve = "account_resolve"
+	// PermissionBotProfileEnsure creates service account bot profiles. It is
+	// bound to no role, not even the service role: only tenancy's service
+	// account is granted it, by name.
+	PermissionBotProfileEnsure = "bot_profile_ensure"
 )
 
 const (
