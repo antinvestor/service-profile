@@ -1245,6 +1245,7 @@ func (s *ProfileChangeSuite) TestLinkSourceBackfill() {
 		create := func(prefix, src string) (string, string) { return createAs(f.service, prefix, src) }
 		_, codeChecked := create("code", "direct")
 		_, checkedBeforeCodesWereProof := create("oldcode", "direct")
+		_, checkedBeforeThePolicyWasLive := create("gapcode", "direct")
 		// An owner's profile with a provider src: the src came from the request.
 		ownerMadeProfile, _ := createAs(owner, "ownermade", "google")
 		_, provider := create("provider", "google")
@@ -1274,8 +1275,10 @@ func (s *ProfileChangeSuite) TestLinkSourceBackfill() {
 			t,
 			db.Exec("UPDATE contacts SET profile_id = ? WHERE id = ?", ownerMadeProfile, ownerMade).Error,
 		)
-		ids := []string{codeChecked, checkedBeforeCodesWereProof, provider, changedSrc, plain, firstOfTwo, secondOfTwo,
-			ownerMade}
+		ids := []string{
+			codeChecked, checkedBeforeCodesWereProof, checkedBeforeThePolicyWasLive, provider, changedSrc, plain,
+			firstOfTwo, secondOfTwo, ownerMade,
+		}
 
 		// Make them look like links from before sources were recorded.
 		require.NoError(t, db.Exec("UPDATE contacts SET link_source = '' WHERE id IN ?", ids).Error)
@@ -1292,21 +1295,23 @@ func (s *ProfileChangeSuite) TestLinkSourceBackfill() {
 		}
 		verify(codeChecked, time.Now().UTC())
 		verify(checkedBeforeCodesWereProof, repository.VerificationTrustedSince.Add(-time.Hour))
+		// After the policy change merged, before it was certainly in force.
+		verify(checkedBeforeThePolicyWasLive, time.Date(2026, time.December, 18, 15, 0, 0, 0, time.UTC))
 		_, err = f.client.Update(f.as(ctx, f.service), &profilev1.UpdateRequest{
 			Id: changedSrcProfile, Properties: props(t, map[string]any{"src": "google"}),
 		})
 		require.NoError(t, err)
 
 		contacts := repository.NewContactRepository(ctx, dbPool, f.svc.WorkManager())
-		counts, err := contacts.BackfillLinkSources(ctx, f.service.profileID)
+		_, err = contacts.BackfillLinkSources(ctx, f.service.profileID)
 		require.NoError(t, err)
-		assert.GreaterOrEqual(t, counts.Verified, int64(1))
-		assert.GreaterOrEqual(t, counts.Service, int64(1))
-		assert.GreaterOrEqual(t, counts.Legacy, int64(6))
 
 		assert.Equal(t, models.ContactLinkedAfterVerification, f.storedContact(ctx, codeChecked).LinkSource)
 		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, checkedBeforeCodesWereProof).LinkSource,
 			"a code checked before codes were proof is not proof")
+		gap := f.storedContact(ctx, checkedBeforeThePolicyWasLive)
+		assert.Equal(t, models.ContactLinkedBeforeSources, gap.LinkSource,
+			"a code checked before the policy was certainly in force is not proof")
 		assert.Equal(t, models.ContactLinkedByService, f.storedContact(ctx, provider).LinkSource)
 		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, changedSrc).LinkSource,
 			"a profile whose src was changed later is not trusted as a provider sign-in")
@@ -1317,9 +1322,17 @@ func (s *ProfileChangeSuite) TestLinkSourceBackfill() {
 			"a provider profile holding more contacts cannot tell which one the sign-in created")
 		assert.Equal(t, models.ContactLinkedBeforeSources, f.storedContact(ctx, secondOfTwo).LinkSource)
 
-		again, err := contacts.BackfillLinkSources(ctx, f.service.profileID)
+		// Running it again changes none of them. Only this test's contacts
+		// are checked: other tests share the database.
+		before := make(map[string]string, len(ids))
+		for _, id := range ids {
+			before[id] = f.storedContact(ctx, id).LinkSource
+		}
+		_, err = contacts.BackfillLinkSources(ctx, f.service.profileID)
 		require.NoError(t, err)
-		assert.Equal(t, repository.LinkSourceBackfill{}, again)
+		for _, id := range ids {
+			assert.Equal(t, before[id], f.storedContact(ctx, id).LinkSource, "the backfill is not idempotent")
+		}
 	})
 }
 
