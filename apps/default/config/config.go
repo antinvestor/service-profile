@@ -46,6 +46,12 @@ type ProfileConfig struct {
 	// VerificationMaxAttempts is how many codes may be checked against one
 	// verification, whoever checks them; it is spent after that.
 	VerificationMaxAttempts int `envDefault:"5" env:"VERIFICATION_MAX_ATTEMPTS"`
+	// Limits on codes people ask for (platform services are not limited):
+	// per contact and per person, per 15 minutes and per day.
+	VerificationRequestsPerContact15m int `envDefault:"3"  env:"VERIFICATION_REQUESTS_PER_CONTACT_15M"`
+	VerificationRequestsPerContactDay int `envDefault:"10" env:"VERIFICATION_REQUESTS_PER_CONTACT_DAY"`
+	VerificationRequestsPerPerson15m  int `envDefault:"5"  env:"VERIFICATION_REQUESTS_PER_PERSON_15M"`
+	VerificationRequestsPerPersonDay  int `envDefault:"20" env:"VERIFICATION_REQUESTS_PER_PERSON_DAY"`
 
 	MessageTemplateContactVerification string `envDefault:"template.profilev1.contact.verification" env:"MESSAGE_TEMPLATE_CONTACT_VERIFICATION"`
 

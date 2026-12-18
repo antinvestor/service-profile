@@ -741,6 +741,13 @@ func (pb *profileBusiness) AddContact(
 		}
 	}
 
+	// The code this sends counts against the request limits before
+	// anything is written.
+	if err := pb.contactBusiness.TakeCodeRequest(ctx,
+		pb.contactBusiness.ContactIDForDetail(ctx, request.GetContact())); err != nil {
+		return nil, "", err
+	}
+
 	extrasMap := data.JSONMap{}
 
 	resp, contactErr := pb.contactBusiness.CreateContact(
@@ -758,7 +765,7 @@ func (pb *profileBusiness) AddContact(
 		return nil, "", linkErr
 	}
 
-	verificationID, verifyErr := pb.VerifyContact(ctx, resp.GetID(), "", "", 0)
+	verificationID, verifyErr := pb.sendCode(ctx, resp, "", "", 0)
 	if verifyErr != nil {
 		return nil, "", verifyErr
 	}
@@ -857,7 +864,19 @@ func (pb *profileBusiness) VerifyContact(
 	if err != nil {
 		return "", err
 	}
+	if err = pb.contactBusiness.TakeCodeRequest(ctx, contact.GetID()); err != nil {
+		return "", err
+	}
+	return pb.sendCode(ctx, contact, verificationID, code, expiryDuration)
+}
 
+// sendCode issues a code for a contact whose request was already counted.
+func (pb *profileBusiness) sendCode(
+	ctx context.Context,
+	contact *models.Contact,
+	verificationID, code string,
+	expiryDuration time.Duration,
+) (string, error) {
 	verification, err := pb.contactBusiness.VerifyContact(
 		ctx,
 		contact,

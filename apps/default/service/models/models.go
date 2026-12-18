@@ -180,6 +180,19 @@ type Verification struct {
 	VerifiedAt time.Time `                                         json:"verified_at"`
 	// Attempts counts the codes checked against this verification.
 	Attempts int `gorm:"not null;default:0" json:"-"`
+	// IssuedAt is when the code was asked for. A later code for the same
+	// contact ends this one, whatever order the queue stores them in.
+	IssuedAt time.Time `json:"issued_at"`
+}
+
+// VerificationRequestCount counts the codes issued for one key (a contact or
+// a person) in one fixed window; the window is part of the id. It is global:
+// the same person or contact is counted whatever partition asks.
+type VerificationRequestCount struct {
+	data.BaseModel
+	tenancy.UnscopedMarker
+	Count     int       `gorm:"not null;default:0"`
+	WindowEnd time.Time `gorm:"not null;index:idx_verification_request_counts_window_end"`
 }
 
 type VerificationAttempt struct {
