@@ -169,6 +169,20 @@ func (ps *ProfileServer) ResolveAccounts(ctx context.Context,
 	return &profilev1.ResolveAccountsResponse{Data: owners}, nil
 }
 
+// EnsureBotProfile creates a service account's bot profile under the id
+// tenancy holds for it, or returns the existing one. bot_profile_ensure is
+// checked by the function-access interceptor (bound to no role; granted to
+// tenancy's service account only).
+func (ps *ProfileServer) EnsureBotProfile(ctx context.Context,
+	request *profilev1.EnsureBotProfileRequest) (*profilev1.EnsureBotProfileResponse, error) {
+	profileObj, created, err := ps.profileBusiness.EnsureBotProfile(
+		ctx, request.GetId(), request.GetClientId(), request.GetName())
+	if err != nil {
+		return nil, errorutil.CleanErr(err)
+	}
+	return &profilev1.EnsureBotProfileResponse{Data: profileObj, Created: created}, nil
+}
+
 func (ps *ProfileServer) GetByContact(ctx context.Context,
 	request *profilev1.GetByContactRequest) (*profilev1.GetByContactResponse, error) {
 	profileObj, err := ps.profileBusiness.GetByContact(ctx, request.GetContact())
