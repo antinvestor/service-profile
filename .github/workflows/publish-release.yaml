@@ -1,7 +1,7 @@
 name: Publish Release
 on:
-  schedule:
-    - cron: "0 0 */5 * *"
+  # Scheduled publishing is off during the release hold; run manually when needed.
+  workflow_dispatch: {}
 jobs:
   publish:
     permissions:
