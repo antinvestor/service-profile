@@ -20,8 +20,8 @@ import (
 )
 
 // NewHTTPHandler serves the settings API behind its full interceptor chain:
-// validation, authentication, tenancy access and the permission each RPC's
-// proto annotation asks for.
+// validation, authentication, the caller's partition scope, tenancy access and
+// the permission each RPC's proto annotation asks for.
 func NewHTTPHandler(
 	ctx context.Context,
 	svc *frame.Service,
@@ -38,6 +38,7 @@ func NewHTTPHandler(
 	interceptors, err := connectInterceptors.DefaultList(
 		ctx,
 		authenticator,
+		newPartitionScopeInterceptor(),
 		connectInterceptors.NewTenancyAccessInterceptor(tenancyAccessChecker),
 		connectInterceptors.NewFunctionAccessInterceptor(functionChecker, permissions.BuildProcedureMap(sd)),
 	)
