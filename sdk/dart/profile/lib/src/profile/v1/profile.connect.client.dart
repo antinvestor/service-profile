@@ -427,4 +427,26 @@ extension type ProfileServiceClient (connect.Transport _transport) {
       onTrailer: onTrailer,
     );
   }
+
+  /// EnsureBotProfile creates the bot profile a service account acts as,
+  /// under the profile id tenancy holds for the account, and returns the
+  /// existing one when it is already there. An id held by a profile that is
+  /// not a bot is refused. Tenancy calls it from its client sync, so every
+  /// service account has its bot profile without a migration.
+  Future<profilev1profile.EnsureBotProfileResponse> ensureBotProfile(
+    profilev1profile.EnsureBotProfileRequest input, {
+    connect.Headers? headers,
+    connect.AbortSignal? signal,
+    Function(connect.Headers)? onHeader,
+    Function(connect.Headers)? onTrailer,
+  }) {
+    return connect.Client(_transport).unary(
+      specs.ProfileService.ensureBotProfile,
+      input,
+      signal: signal,
+      headers: headers,
+      onHeader: onHeader,
+      onTrailer: onTrailer,
+    );
+  }
 }

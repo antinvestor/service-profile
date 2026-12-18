@@ -744,6 +744,44 @@ final $typed_data.Uint8List resolveAccountsResponseDescriptor =
         'ChdSZXNvbHZlQWNjb3VudHNSZXNwb25zZRIsCgRkYXRhGAEgAygLMhgucHJvZmlsZS52MS5BY2'
         'NvdW50T3duZXJSBGRhdGE=');
 
+@$core.Deprecated('Use ensureBotProfileRequestDescriptor instead')
+const EnsureBotProfileRequest$json = {
+  '1': 'EnsureBotProfileRequest',
+  '2': [
+    {'1': 'id', '3': 1, '4': 1, '5': 9, '8': {}, '10': 'id'},
+    {'1': 'client_id', '3': 2, '4': 1, '5': 9, '8': {}, '10': 'clientId'},
+    {'1': 'name', '3': 3, '4': 1, '5': 9, '8': {}, '10': 'name'},
+  ],
+};
+
+/// Descriptor for `EnsureBotProfileRequest`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List ensureBotProfileRequestDescriptor = $convert.base64Decode(
+    'ChdFbnN1cmVCb3RQcm9maWxlUmVxdWVzdBIlCgJpZBgBIAEoCUIVukgSchAyDl5bMC05YS12XX'
+    'syMH0kUgJpZBInCgljbGllbnRfaWQYAiABKAlCCrpIB3IFEAEY/wFSCGNsaWVudElkEh4KBG5h'
+    'bWUYAyABKAlCCrpIB3IFEAEY/wFSBG5hbWU=');
+
+@$core.Deprecated('Use ensureBotProfileResponseDescriptor instead')
+const EnsureBotProfileResponse$json = {
+  '1': 'EnsureBotProfileResponse',
+  '2': [
+    {
+      '1': 'data',
+      '3': 1,
+      '4': 1,
+      '5': 11,
+      '6': '.profile.v1.ProfileObject',
+      '10': 'data'
+    },
+    {'1': 'created', '3': 2, '4': 1, '5': 8, '10': 'created'},
+  ],
+};
+
+/// Descriptor for `EnsureBotProfileResponse`. Decode as a `google.protobuf.DescriptorProto`.
+final $typed_data.Uint8List ensureBotProfileResponseDescriptor =
+    $convert.base64Decode(
+        'ChhFbnN1cmVCb3RQcm9maWxlUmVzcG9uc2USLQoEZGF0YRgBIAEoCzIZLnByb2ZpbGUudjEuUH'
+        'JvZmlsZU9iamVjdFIEZGF0YRIYCgdjcmVhdGVkGAIgASgIUgdjcmVhdGVk');
+
 @$core.Deprecated('Use createContactVerificationRequestDescriptor instead')
 const CreateContactVerificationRequest$json = {
   '1': 'CreateContactVerificationRequest',
@@ -1500,6 +1538,12 @@ const $core.Map<$core.String, $core.dynamic> ProfileServiceBase$json = {
       '3': '.profile.v1.ResolveAccountsResponse',
       '4': {'34': 1},
     },
+    {
+      '1': 'EnsureBotProfile',
+      '2': '.profile.v1.EnsureBotProfileRequest',
+      '3': '.profile.v1.EnsureBotProfileResponse',
+      '4': {'34': 2},
+    },
   ],
   '3': {},
 };
@@ -1570,6 +1614,8 @@ const $core.Map<$core.String, $core.Map<$core.String, $core.dynamic>>
   '.profile.v1.ResolveAccountsRequest': ResolveAccountsRequest$json,
   '.profile.v1.ResolveAccountsResponse': ResolveAccountsResponse$json,
   '.profile.v1.AccountOwner': AccountOwner$json,
+  '.profile.v1.EnsureBotProfileRequest': EnsureBotProfileRequest$json,
+  '.profile.v1.EnsureBotProfileResponse': EnsureBotProfileResponse$json,
 };
 
 /// Descriptor for `ProfileService`. Decode as a `google.protobuf.ServiceDescriptorProto`.
@@ -1689,22 +1735,24 @@ final $typed_data.Uint8List profileServiceDescriptor = $convert.base64Decode(
     'kAIBuke5AQoIQWNjb3VudHMSFlJlc29sdmUgYWNjb3VudCBvd25lcnMagwFNYXBzIHVwIHRvID'
     'UwMCBjaGFpbiBhY2NvdW50IGFkZHJlc3NlcyB0byB0aGUgcHJvZmlsZXMgdGhhdCBvd24gdGhl'
     'bS4gU2VydmljZSBhY2NvdW50cyBvbmx5OyBhZGRyZXNzZXMgbm8gcHJvZmlsZSBvd25zIGFyZS'
-    'BvbWl0dGVkLioPcmVzb2x2ZUFjY291bnRzgrUYEQoPYWNjb3VudF9yZXNvbHZlGsAHgrUYuwcK'
-    'D3NlcnZpY2VfcHJvZmlsZRIMcHJvZmlsZV92aWV3Eg5wcm9maWxlX2NyZWF0ZRIOcHJvZmlsZV'
-    '91cGRhdGUSDXByb2ZpbGVfbWVyZ2USDmNvbnRhY3RfbWFuYWdlEgtyb3N0ZXJfdmlldxINcm9z'
-    'dGVyX21hbmFnZRIOYWRkcmVzc19tYW5hZ2USEXJlbGF0aW9uc2hpcF92aWV3EhNyZWxhdGlvbn'
-    'NoaXBfbWFuYWdlEg9hY2NvdW50X3Jlc29sdmUaowEIARIMcHJvZmlsZV92aWV3Eg5wcm9maWxl'
-    'X2NyZWF0ZRIOcHJvZmlsZV91cGRhdGUSDXByb2ZpbGVfbWVyZ2USDmNvbnRhY3RfbWFuYWdlEg'
-    'tyb3N0ZXJfdmlldxINcm9zdGVyX21hbmFnZRIOYWRkcmVzc19tYW5hZ2USEXJlbGF0aW9uc2hp'
-    'cF92aWV3EhNyZWxhdGlvbnNoaXBfbWFuYWdlGqMBCAISDHByb2ZpbGVfdmlldxIOcHJvZmlsZV'
-    '9jcmVhdGUSDnByb2ZpbGVfdXBkYXRlEg1wcm9maWxlX21lcmdlEg5jb250YWN0X21hbmFnZRIL'
-    'cm9zdGVyX3ZpZXcSDXJvc3Rlcl9tYW5hZ2USDmFkZHJlc3NfbWFuYWdlEhFyZWxhdGlvbnNoaX'
-    'BfdmlldxITcmVsYXRpb25zaGlwX21hbmFnZRpfCAMSDHByb2ZpbGVfdmlldxIOcHJvZmlsZV91'
-    'cGRhdGUSDmNvbnRhY3RfbWFuYWdlEgtyb3N0ZXJfdmlldxINcm9zdGVyX21hbmFnZRIRcmVsYX'
-    'Rpb25zaGlwX3ZpZXcaMAgEEgxwcm9maWxlX3ZpZXcSC3Jvc3Rlcl92aWV3EhFyZWxhdGlvbnNo'
-    'aXBfdmlldxpgCAUSDHByb2ZpbGVfdmlldxIOcHJvZmlsZV91cGRhdGUSDmNvbnRhY3RfbWFuYW'
-    'dlEgtyb3N0ZXJfdmlldxIOYWRkcmVzc19tYW5hZ2USEXJlbGF0aW9uc2hpcF92aWV3GrQBCAYS'
-    'DHByb2ZpbGVfdmlldxIOcHJvZmlsZV9jcmVhdGUSDnByb2ZpbGVfdXBkYXRlEg1wcm9maWxlX2'
-    '1lcmdlEg5jb250YWN0X21hbmFnZRILcm9zdGVyX3ZpZXcSDXJvc3Rlcl9tYW5hZ2USDmFkZHJl'
-    'c3NfbWFuYWdlEhFyZWxhdGlvbnNoaXBfdmlldxITcmVsYXRpb25zaGlwX21hbmFnZRIPYWNjb3'
-    'VudF9yZXNvbHZl');
+    'BvbWl0dGVkLioPcmVzb2x2ZUFjY291bnRzgrUYEQoPYWNjb3VudF9yZXNvbHZlEp0DChBFbnN1'
+    'cmVCb3RQcm9maWxlEiMucHJvZmlsZS52MS5FbnN1cmVCb3RQcm9maWxlUmVxdWVzdBokLnByb2'
+    'ZpbGUudjEuRW5zdXJlQm90UHJvZmlsZVJlc3BvbnNlIr0CkAICukeeAgoIUHJvZmlsZXMSJkVu'
+    'c3VyZSBhIHNlcnZpY2UgYWNjb3VudCdzIGJvdCBwcm9maWxlGtcBQ3JlYXRlcyB0aGUgYm90IH'
+    'Byb2ZpbGUgdW5kZXIgdGhlIGdpdmVuIGlkIHdoZW4gaXQgaXMgbWlzc2luZyBhbmQgcmV0dXJu'
+    'cyBpdDsgcmV0dXJucyB0aGUgZXhpc3RpbmcgYm90IHByb2ZpbGUgb3RoZXJ3aXNlLiBSZWZ1c2'
+    'VzIGFuIGlkIGhlbGQgYnkgYSBwcm9maWxlIHRoYXQgaXMgbm90IGEgYm90LiBHcmFudGVkIHRv'
+    'IHRlbmFuY3kncyBzZXJ2aWNlIGFjY291bnQgb25seS4qEGVuc3VyZUJvdFByb2ZpbGWCtRgUCh'
+    'Jib3RfcHJvZmlsZV9lbnN1cmUatgWCtRixBQoPc2VydmljZV9wcm9maWxlEgxwcm9maWxlX3Zp'
+    'ZXcSDnByb2ZpbGVfY3JlYXRlEg5wcm9maWxlX3VwZGF0ZRINcHJvZmlsZV9tZXJnZRIOY29udG'
+    'FjdF9tYW5hZ2USC3Jvc3Rlcl92aWV3Eg1yb3N0ZXJfbWFuYWdlEg5hZGRyZXNzX21hbmFnZRIR'
+    'cmVsYXRpb25zaGlwX3ZpZXcSE3JlbGF0aW9uc2hpcF9tYW5hZ2USD2FjY291bnRfcmVzb2x2ZR'
+    'ISYm90X3Byb2ZpbGVfZW5zdXJlGmQIARIMcHJvZmlsZV92aWV3Eg5wcm9maWxlX2NyZWF0ZRIL'
+    'cm9zdGVyX3ZpZXcSDXJvc3Rlcl9tYW5hZ2USEXJlbGF0aW9uc2hpcF92aWV3EhNyZWxhdGlvbn'
+    'NoaXBfbWFuYWdlGmQIAhIMcHJvZmlsZV92aWV3Eg5wcm9maWxlX2NyZWF0ZRILcm9zdGVyX3Zp'
+    'ZXcSDXJvc3Rlcl9tYW5hZ2USEXJlbGF0aW9uc2hpcF92aWV3EhNyZWxhdGlvbnNoaXBfbWFuYW'
+    'dlGjEIAxILcm9zdGVyX3ZpZXcSDXJvc3Rlcl9tYW5hZ2USEXJlbGF0aW9uc2hpcF92aWV3GiII'
+    'BBILcm9zdGVyX3ZpZXcSEXJlbGF0aW9uc2hpcF92aWV3GrQBCAYSDHByb2ZpbGVfdmlldxIOcH'
+    'JvZmlsZV9jcmVhdGUSDnByb2ZpbGVfdXBkYXRlEg1wcm9maWxlX21lcmdlEg5jb250YWN0X21h'
+    'bmFnZRILcm9zdGVyX3ZpZXcSDXJvc3Rlcl9tYW5hZ2USDmFkZHJlc3NfbWFuYWdlEhFyZWxhdG'
+    'lvbnNoaXBfdmlldxITcmVsYXRpb25zaGlwX21hbmFnZRIPYWNjb3VudF9yZXNvbHZl');

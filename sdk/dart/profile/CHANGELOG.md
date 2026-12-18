@@ -1,3 +1,7 @@
+## 2.2.0
+
+- `EnsureBotProfile` RPC (`bot_profile_ensure`, granted to tenancy's service account only): creates a service account's bot profile under the given id, or returns the existing one.
+
 ## 2.1.0
 
 - `ProfileObject.handle`: a stable, unique handle for tagging and selecting a profile (e.g. `peter.bwire`, shown as `@peter.bwire`).

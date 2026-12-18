@@ -47,6 +47,13 @@ type ProfileBusiness interface {
 		request *profilev1.CreateRequest,
 	) (*profilev1.ProfileObject, error)
 
+	// EnsureBotProfile returns the bot profile a service account acts as,
+	// creating it under id when missing; created reports whether it did.
+	EnsureBotProfile(
+		ctx context.Context,
+		id, clientID, name string,
+	) (profile *profilev1.ProfileObject, created bool, err error)
+
 	UpdateProfile(
 		ctx context.Context,
 		request *profilev1.UpdateRequest,

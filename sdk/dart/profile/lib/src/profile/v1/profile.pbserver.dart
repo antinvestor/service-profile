@@ -67,6 +67,8 @@ abstract class ProfileServiceBase extends $pb.GeneratedService {
       $pb.ServerContext ctx, $3.PropertyHistoryRequest request);
   $async.Future<$3.ResolveAccountsResponse> resolveAccounts(
       $pb.ServerContext ctx, $3.ResolveAccountsRequest request);
+  $async.Future<$3.EnsureBotProfileResponse> ensureBotProfile(
+      $pb.ServerContext ctx, $3.EnsureBotProfileRequest request);
 
   $pb.GeneratedMessage createRequest($core.String methodName) {
     switch (methodName) {
@@ -116,6 +118,8 @@ abstract class ProfileServiceBase extends $pb.GeneratedService {
         return $3.PropertyHistoryRequest();
       case 'ResolveAccounts':
         return $3.ResolveAccountsRequest();
+      case 'EnsureBotProfile':
+        return $3.EnsureBotProfileRequest();
       default:
         throw $core.ArgumentError('Unknown method: $methodName');
     }
@@ -172,6 +176,8 @@ abstract class ProfileServiceBase extends $pb.GeneratedService {
         return propertyHistory(ctx, request as $3.PropertyHistoryRequest);
       case 'ResolveAccounts':
         return resolveAccounts(ctx, request as $3.ResolveAccountsRequest);
+      case 'EnsureBotProfile':
+        return ensureBotProfile(ctx, request as $3.EnsureBotProfileRequest);
       default:
         throw $core.ArgumentError('Unknown method: $methodName');
     }
