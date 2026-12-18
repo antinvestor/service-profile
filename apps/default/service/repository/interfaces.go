@@ -43,6 +43,15 @@ type ProfileRepository interface {
 		account *models.ProfileAccount,
 		facts func(*models.Profile) []*outbox.Event,
 	) error
+	// CreatePlatformProfile persists a platform profile (a service account's
+	// bot) and stages its facts in one transaction. The row has no tenant,
+	// partition or access, like the bots SQL migrations seed: whoever asks
+	// for it, it belongs to no tenant.
+	CreatePlatformProfile(
+		ctx context.Context,
+		profile *models.Profile,
+		facts func(*models.Profile) []*outbox.Event,
+	) error
 	// Merge folds merging into target in one transaction: inTx runs first
 	// on that transaction (moving accounts) and returns the facts to stage;
 	// then target's properties are saved and merging is deleted.

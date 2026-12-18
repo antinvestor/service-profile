@@ -73,6 +73,17 @@ func (pts *ProfileTestSuite) getProfileBusinessWithAccounts(
 	svc *frame.Service,
 	accountBiz business.AccountBusiness,
 ) (business.ProfileBusiness, repository.VerificationRepository) {
+	return pts.getProfileBusinessOver(ctx, svc, accountBiz, nil)
+}
+
+// getProfileBusinessOver builds the profile business over the given account
+// business; wrapRepo, when set, wraps the profile repository it uses.
+func (pts *ProfileTestSuite) getProfileBusinessOver(
+	ctx context.Context,
+	svc *frame.Service,
+	accountBiz business.AccountBusiness,
+	wrapRepo func(repository.ProfileRepository) repository.ProfileRepository,
+) (business.ProfileBusiness, repository.VerificationRepository) {
 	evtsMan := svc.EventsManager()
 	workMan := svc.WorkManager()
 	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
@@ -95,6 +106,9 @@ func (pts *ProfileTestSuite) getProfileBusinessWithAccounts(
 	addressBusiness := business.NewAddressBusiness(ctx, addressRepo)
 
 	profileRepo := repository.NewProfileRepository(ctx, dbPool, workMan)
+	if wrapRepo != nil {
+		profileRepo = wrapRepo(profileRepo)
+	}
 	propertyEntryRepo := repository.NewPropertyEntryRepository(ctx, dbPool, workMan)
 	return business.NewProfileBusiness(
 		ctx,
