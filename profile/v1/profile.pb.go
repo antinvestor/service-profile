@@ -1889,7 +1889,8 @@ func (x *ResolveAccountsResponse) GetData() []*AccountOwner {
 // EnsureBotProfileRequest names the bot profile a service account acts as.
 type EnsureBotProfileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The profile id tenancy holds for the service account (an xid).
+	// The profile id tenancy holds for the service account: 20 to 40
+	// lowercase letters and digits (an xid, or a longer generated id).
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The service account's OAuth client id.
 	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
@@ -3770,9 +3771,9 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\n" +
 	"profile_id\x18\x02 \x01(\tR\tprofileId\"G\n" +
 	"\x17ResolveAccountsResponse\x12,\n" +
-	"\x04data\x18\x01 \x03(\v2\x18.profile.v1.AccountOwnerR\x04data\"\x89\x01\n" +
-	"\x17EnsureBotProfileRequest\x12%\n" +
-	"\x02id\x18\x01 \x01(\tB\x15\xbaH\x12r\x102\x0e^[0-9a-v]{20}$R\x02id\x12'\n" +
+	"\x04data\x18\x01 \x03(\v2\x18.profile.v1.AccountOwnerR\x04data\"\x8c\x01\n" +
+	"\x17EnsureBotProfileRequest\x12(\n" +
+	"\x02id\x18\x01 \x01(\tB\x18\xbaH\x15r\x132\x11^[0-9a-z]{20,40}$R\x02id\x12'\n" +
 	"\tclient_id\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\bclientId\x12\x1e\n" +
 	"\x04name\x18\x03 \x01(\tB\n" +

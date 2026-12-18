@@ -2,6 +2,7 @@ package business_test
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 
@@ -60,6 +61,24 @@ func (pts *ProfileTestSuite) Test_EnsureBotProfile_CreatesMissingProfileOnce() {
 	})
 }
 
+// Some seeds bind service accounts to 26-character generated ids rather
+// than xids (service-payment-dodo); those are ensured too.
+func (pts *ProfileTestSuite) Test_EnsureBotProfile_AcceptsLongerGeneratedIDs() {
+	t := pts.T()
+
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		pb, _ := pts.getProfileBusiness(ctx, svc)
+		id := "01m9v31fv2" + strings.ToLower(util.RandomAlphaNumericString(16))
+
+		created, wasCreated, err := pb.EnsureBotProfile(ctx, id, "service-payment-dodo", "service_payment_dodo")
+		require.NoError(t, err)
+		require.True(t, wasCreated)
+		require.Equal(t, id, created.GetId())
+		require.Equal(t, profilev1.ProfileType_BOT, created.GetType())
+	})
+}
+
 func (pts *ProfileTestSuite) Test_EnsureBotProfile_RefusesIDOfNonBotProfile() {
 	t := pts.T()
 
@@ -109,6 +128,8 @@ func (pts *ProfileTestSuite) Test_EnsureBotProfile_RejectsInvalidInput() {
 		{name: "empty id", id: "", clientID: "svc", botName: "svc"},
 		{name: "placeholder id", id: "synchronise_partitions", clientID: "svc", botName: "svc"},
 		{name: "id too short", id: "d75qclkpf2t1uum8ij4", clientID: "svc", botName: "svc"},
+		{name: "id too long", id: "01m9v31fv2a86z6dhm111tgn1d01m9v31fv2a86z6d", clientID: "svc", botName: "svc"},
+		{name: "upper case id", id: "D75QCLKPF2T1UUM8IJ4G", clientID: "svc", botName: "svc"},
 		{name: "missing client id", id: util.IDString(), clientID: " ", botName: "svc"},
 		{name: "missing name", id: util.IDString(), clientID: "svc", botName: ""},
 	}

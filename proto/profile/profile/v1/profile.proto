@@ -388,8 +388,9 @@ message ResolveAccountsResponse {
 
 // EnsureBotProfileRequest names the bot profile a service account acts as.
 message EnsureBotProfileRequest {
-  // The profile id tenancy holds for the service account (an xid).
-  string id = 1 [(buf.validate.field).string.pattern = "^[0-9a-v]{20}$"];
+  // The profile id tenancy holds for the service account: 20 to 40
+  // lowercase letters and digits (an xid, or a longer generated id).
+  string id = 1 [(buf.validate.field).string.pattern = "^[0-9a-z]{20,40}$"];
   // The service account's OAuth client id.
   string client_id = 2 [
     (buf.validate.field).string.min_len = 1,

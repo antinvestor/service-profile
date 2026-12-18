@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
@@ -11,7 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pitabwire/frame/v3/data"
 	"github.com/pitabwire/frame/v3/security"
-	"github.com/rs/xid"
 
 	"github.com/antinvestor/service-profile/apps/default/service/models"
 	"github.com/antinvestor/service-profile/internal/outbox"
@@ -19,6 +19,11 @@ import (
 
 // profilePrimaryKey is the primary key constraint of the profiles table.
 const profilePrimaryKey = "profiles_pkey"
+
+// botProfileIDPattern admits the generated ids tenancy binds service
+// accounts to (xids, and the longer ids some seeds use) and refuses
+// placeholders such as "synchronise_partitions".
+var botProfileIDPattern = regexp.MustCompile(`^[0-9a-z]{20,40}$`)
 
 var (
 	// ErrBotProfileIDNotBot refuses an id held by a profile that is not a bot.
@@ -42,8 +47,9 @@ func (pb *profileBusiness) EnsureBotProfile(
 	id = strings.TrimSpace(id)
 	clientID = strings.TrimSpace(clientID)
 	name = strings.TrimSpace(name)
-	if _, err := xid.FromString(id); err != nil {
-		return nil, false, connect.NewError(connect.CodeInvalidArgument, "id must be an xid")
+	if !botProfileIDPattern.MatchString(id) {
+		return nil, false, connect.NewError(connect.CodeInvalidArgument,
+			"id must be 20 to 40 lowercase letters and digits")
 	}
 	if clientID == "" || name == "" {
 		return nil, false, connect.NewError(connect.CodeInvalidArgument, "client_id and name are required")

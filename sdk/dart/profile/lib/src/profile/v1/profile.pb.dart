@@ -2298,7 +2298,8 @@ class EnsureBotProfileRequest extends $pb.GeneratedMessage {
           EnsureBotProfileRequest.$_createMessage);
   static EnsureBotProfileRequest? _defaultInstance;
 
-  /// The profile id tenancy holds for the service account (an xid).
+  /// The profile id tenancy holds for the service account: 20 to 40
+  /// lowercase letters and digits (an xid, or a longer generated id).
   @$pb.TagNumber(1)
   $core.String get id => $_getSZ(0);
   @$pb.TagNumber(1)
