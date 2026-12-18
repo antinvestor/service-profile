@@ -1,0 +1,761 @@
+// Copyright 2023-2026 Ant Investor Ltd
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package handlers_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"testing"
+	"time"
+
+	"buf.build/gen/go/antinvestor/profile/connectrpc/go/v2/profile/v1/profilev1connect"
+	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
+	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connectinprocess"
+	"github.com/antinvestor/common/audit"
+	"github.com/pitabwire/frame/v3"
+	"github.com/pitabwire/frame/v3/frametests/definition"
+	"github.com/pitabwire/frame/v3/security"
+	"github.com/pitabwire/util"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/stretchr/testify/suite"
+	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/antinvestor/service-profile/apps/default/config"
+	"github.com/antinvestor/service-profile/apps/default/service/authz"
+	"github.com/antinvestor/service-profile/apps/default/service/handlers"
+	"github.com/antinvestor/service-profile/apps/default/tests"
+)
+
+// ProfileChangeSuite drives the profile service through its real Connect
+// interceptor chain (authentication, tenancy binding, tenancy access,
+// function access, audit) with Postgres and Keto.
+type ProfileChangeSuite struct {
+	tests.ProfileBaseTestSuite
+}
+
+func TestProfileChangeSuite(t *testing.T) {
+	suite.Run(t, new(ProfileChangeSuite))
+}
+
+// tokenAuthenticator stands in for the JWT verifier: each bearer token maps
+// to the claims the real verifier would have produced.
+type tokenAuthenticator struct {
+	claims map[string]*security.AuthenticationClaims
+}
+
+func (a *tokenAuthenticator) Authenticate(
+	ctx context.Context, token string, _ ...security.AuthOption,
+) (context.Context, error) {
+	c, ok := a.claims[token]
+	if !ok {
+		return ctx, errors.New("unknown token")
+	}
+	copied := *c
+	return copied.ClaimsToContext(ctx), nil
+}
+
+// principal is one caller of the service.
+type principal struct {
+	token     string
+	profileID string
+	headers   map[string]string
+}
+
+type changeFixture struct {
+	t      *testing.T
+	svc    *frame.Service
+	auth   *tokenAuthenticator
+	client profilev1connect.ProfileServiceClient
+
+	homeTenant, homePart string
+
+	service principal
+	victim  principal
+	// victimContacts holds the detail of each contact on the victim.
+	victimContacts []string
+}
+
+// prodMemberGrants are the partition grants a member holds before the
+// containment change in the deployed policy: enough to pass every
+// partition check on contacts and profile updates.
+//
+//nolint:gochecknoglobals // test fixture
+var prodMemberGrants = []string{
+	authz.PermissionProfileView, authz.PermissionProfileUpdate, authz.PermissionContactsManage,
+}
+
+func (s *ProfileChangeSuite) newChangeFixture(t *testing.T, dep *definition.DependencyOption) *changeFixture {
+	ctx, svc := s.CreateService(t, dep)
+	cfg, ok := svc.Config().(*config.ProfileConfig)
+	require.True(t, ok)
+
+	auth := &tokenAuthenticator{claims: map[string]*security.AuthenticationClaims{}}
+	interceptors, checker, err := handlers.NewServerInterceptors(
+		ctx, auth, svc.SecurityManager().GetAuthorizer(ctx), audit.NewInterceptor("service_profile", nil))
+	require.NoError(t, err)
+
+	impl := handlers.NewProfileServer(ctx, svc, testDEK(t, cfg), s.GetNotificationCli(t),
+		checker, tests.NewTestDeriver(t))
+	server := connect.NewServer(interceptors...)
+	profilev1connect.RegisterProfileServiceHandler(server, impl)
+
+	f := &changeFixture{
+		t: t, svc: svc, auth: auth,
+		client:     profilev1connect.NewProfileServiceClient(connect.NewClient(connectinprocess.New(server))),
+		homeTenant: util.IDString(), homePart: util.IDString(),
+	}
+
+	// The platform service: an internal service account holding the
+	// service role, as service-authentication and the payment service do.
+	f.service = f.addServiceAccount(ctx, f.homeTenant, f.homePart, security.ConstantSystemInternalRole)
+
+	victimContact := randomEmail("victim")
+	created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+		Type: profilev1.ProfileType_PERSON, Contact: victimContact,
+	})
+	require.NoError(t, err)
+	f.victim = f.addPerson(ctx, created.GetData().GetId(), f.homeTenant, f.homePart, "", prodMemberGrants...)
+	f.victimContacts = []string{victimContact}
+	return f
+}
+
+func randomEmail(prefix string) string {
+	return fmt.Sprintf("%s.%s@changes.testing.com", prefix, strings.ToLower(util.RandomAlphaNumericString(10)))
+}
+
+func (f *changeFixture) register(c *security.AuthenticationClaims) string {
+	token := util.RandomAlphaNumericString(24)
+	f.auth.claims[token] = c
+	return token
+}
+
+// grant writes the partition role tuple plus a granted_* tuple for each
+// permission.
+func (f *changeFixture) grant(ctx context.Context, tenantID, partitionID, profileID, role string, perms []string) {
+	path := tenantID + "/" + partitionID
+	tuples := []security.RelationTuple{{
+		Object:   security.ObjectRef{Namespace: authz.NamespaceProfile, ID: path},
+		Relation: role,
+		Subject:  security.SubjectRef{Namespace: authz.NamespaceProfileUser, ID: profileID},
+	}}
+	for _, p := range perms {
+		tuples = append(tuples, security.RelationTuple{
+			Object:   security.ObjectRef{Namespace: authz.NamespaceProfile, ID: path},
+			Relation: authz.GrantedRelation(p),
+			Subject:  security.SubjectRef{Namespace: authz.NamespaceProfileUser, ID: profileID},
+		})
+	}
+	require.NoError(f.t, f.svc.SecurityManager().GetAuthorizer(ctx).WriteTuples(ctx, tuples))
+}
+
+// addPerson registers a signed-in person with access to the partition and
+// the given role (none when role is empty) plus extra grants.
+func (f *changeFixture) addPerson(
+	ctx context.Context, profileID, tenantID, partitionID, role string, extra ...string,
+) principal {
+	auth := f.svc.SecurityManager().GetAuthorizer(ctx)
+	require.NoError(f.t, auth.WriteTuple(ctx, authz.BuildAccessTuple(tenantID+"/"+partitionID, profileID)))
+	perms := append([]string{}, extra...)
+	if role != "" {
+		perms = append(perms, authz.RolePermissions()[role]...)
+	} else {
+		role = authz.RoleMember
+	}
+	f.grant(ctx, tenantID, partitionID, profileID, role, perms)
+
+	c := &security.AuthenticationClaims{
+		TenantID: tenantID, PartitionID: partitionID,
+		AccessID: util.IDString(), SessionID: util.IDString(), DeviceID: "device",
+		Roles: []string{"user"},
+	}
+	c.Subject = profileID
+	return principal{token: f.register(c), profileID: profileID}
+}
+
+// withRoles replaces the roles on p's token.
+func (f *changeFixture) withRoles(p principal, roles ...string) {
+	f.auth.claims[p.token].Roles = roles
+}
+
+// addServiceAccount registers a service account holding the service role
+// in the partition. role is "internal" for a platform service and
+// "external" for a partner account.
+func (f *changeFixture) addServiceAccount(ctx context.Context, tenantID, partitionID, role string) principal {
+	profileID := "bot-" + util.RandomAlphaNumericString(10)
+	auth := f.svc.SecurityManager().GetAuthorizer(ctx)
+	path := tenantID + "/" + partitionID
+	require.NoError(f.t, auth.WriteTuple(ctx, authz.BuildServiceAccessTuple(path, profileID)))
+	f.grant(ctx, tenantID, partitionID, profileID, authz.RoleService, authz.RolePermissions()[authz.RoleService])
+
+	c := &security.AuthenticationClaims{
+		TenantID: tenantID, PartitionID: partitionID, ProfileID: profileID,
+		Roles: []string{role},
+		Ext:   map[string]any{"service_account_id": util.IDString()},
+	}
+	c.Subject = "client-" + util.RandomAlphaNumericString(8)
+	c.NormalizeIdentity()
+	return principal{token: f.register(c), profileID: profileID}
+}
+
+// as returns a client context carrying p's bearer token and headers.
+func (f *changeFixture) as(ctx context.Context, p principal) context.Context {
+	ctx, info := connect.NewClientContext(ctx)
+	info.RequestHeader().Set("Authorization", "Bearer "+p.token)
+	for k, v := range p.headers {
+		info.RequestHeader().Set(k, v)
+	}
+	return ctx
+}
+
+func (f *changeFixture) victimProfile(ctx context.Context) *profilev1.ProfileObject {
+	got, err := f.client.GetById(f.as(ctx, f.service), &profilev1.GetByIdRequest{Id: f.victim.profileID})
+	require.NoError(f.t, err)
+	return got.GetData()
+}
+
+func (f *changeFixture) contactID(ctx context.Context, detail string) string {
+	for _, c := range f.victimProfile(ctx).GetContacts() {
+		if c.GetDetail() == detail {
+			return c.GetId()
+		}
+	}
+	f.t.Fatalf("victim has no contact %s", detail)
+	return ""
+}
+
+// addVictimContact links a second contact to the victim through the
+// platform service.
+func (f *changeFixture) addVictimContact(ctx context.Context) string {
+	detail := randomEmail("second")
+	_, err := f.client.AddContact(f.as(ctx, f.service), &profilev1.AddContactRequest{
+		Id: f.victim.profileID, Contact: detail,
+	})
+	require.NoError(f.t, err)
+	f.victimContacts = append(f.victimContacts, detail)
+	return detail
+}
+
+// waitForVerification waits until the queued verification is stored.
+func (f *changeFixture) waitForVerification(ctx context.Context, verificationID string) {
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		_, err := f.client.CheckVerification(f.as(ctx, f.service), &profilev1.CheckVerificationRequest{
+			Id: verificationID, Code: "-",
+		})
+		if err == nil {
+			return
+		}
+		require.Equal(f.t, connect.CodeNotFound, connect.CodeOf(err), "unexpected error: %v", err)
+		time.Sleep(100 * time.Millisecond)
+	}
+	f.t.Fatalf("verification %s was never stored", verificationID)
+}
+
+func props(t *testing.T, m map[string]any) *structpb.Struct {
+	st, err := structpb.NewStruct(m)
+	require.NoError(t, err)
+	return st
+}
+
+// TestProfileChangesNeedTheOwner: a member, admin or owner of the profile's
+// own partition, an admin of another partition, a partner service account
+// and a caller sending tenancy override headers can change nothing on
+// another person's profile.
+func (s *ProfileChangeSuite) TestProfileChangesNeedTheOwner() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+
+		second := f.addVictimContact(ctx)
+		secondID := f.contactID(ctx, second)
+
+		// The victim's own roster entry and relationship.
+		victimRosterGrant := []string{authz.PermissionRosterManage, authz.PermissionRelationshipsManage}
+		f.grant(ctx, f.homeTenant, f.homePart, f.victim.profileID, authz.RoleMember, victimRosterGrant)
+		roster, err := f.client.AddRoster(f.as(ctx, f.victim), &profilev1.AddRosterRequest{
+			Data: []*profilev1.RawContact{{Contact: randomEmail("friend")}},
+		})
+		require.NoError(t, err)
+		require.Len(t, roster.GetData(), 1)
+		rosterID := roster.GetData()[0].GetId()
+
+		// Created by the platform service: people cannot read relationship
+		// types under row-level tenancy yet (tracked separately).
+		rel, err := f.client.AddRelationship(f.as(ctx, f.service), &profilev1.AddRelationshipRequest{
+			Id:     util.IDString(),
+			Parent: "Profile", ParentId: f.victim.profileID,
+			Child: "Profile", ChildId: util.IDString(), Type: profilev1.RelationshipType_MEMBER,
+		})
+		require.NoError(t, err)
+		relationshipID := rel.GetData().GetId()
+
+		otherTenant, otherPart := util.IDString(), util.IDString()
+		newProfile := func(prefix string) string {
+			created, cErr := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+				Type: profilev1.ProfileType_PERSON, Contact: randomEmail(prefix),
+			})
+			require.NoError(t, cErr)
+			return created.GetData().GetId()
+		}
+
+		member := f.addPerson(ctx, newProfile("member"), f.homeTenant, f.homePart, "", prodMemberGrants...)
+		admin := f.addPerson(ctx, newProfile("admin"), f.homeTenant, f.homePart, authz.RoleAdmin)
+		owner := f.addPerson(ctx, newProfile("owner"), f.homeTenant, f.homePart, authz.RoleOwner)
+		foreignAdmin := f.addPerson(ctx, newProfile("foreign"), otherTenant, otherPart, authz.RoleAdmin)
+		partner := f.addServiceAccount(ctx, f.homeTenant, f.homePart, "external")
+		overriding := f.addPerson(ctx, newProfile("override"), otherTenant, otherPart, authz.RoleOwner)
+		overriding.headers = map[string]string{
+			"X-Tenant-Id": f.homeTenant, "X-Partition-Id": f.homePart, "X-Access-Id": util.IDString(),
+		}
+
+		// A root partition owner: people there carry the internal role but
+		// are not service accounts.
+		rootTenant, rootPart := util.IDString(), util.IDString()
+		rootOwner := f.addPerson(ctx, newProfile("root"), rootTenant, rootPart, authz.RoleOwner)
+		f.withRoles(rootOwner, security.ConstantSystemInternalRole)
+		rootOverriding := f.addPerson(ctx, newProfile("rootover"), rootTenant, rootPart, authz.RoleOwner)
+		f.withRoles(rootOverriding, security.ConstantSystemInternalRole)
+		rootOverriding.headers = map[string]string{
+			"X-Tenant-Id": f.homeTenant, "X-Partition-Id": f.homePart, "X-Access-Id": util.IDString(),
+		}
+
+		callers := []struct {
+			name string
+			p    principal
+		}{
+			{name: "member of the profile's partition", p: member},
+			{name: "admin of the profile's partition", p: admin},
+			{name: "owner of the profile's partition", p: owner},
+			{name: "admin of another partition", p: foreignAdmin},
+			{name: "partner service account", p: partner},
+			{name: "owner sending tenancy override headers", p: overriding},
+			{name: "root partition owner", p: rootOwner},
+			{name: "root partition owner sending tenancy override headers", p: rootOverriding},
+		}
+
+		for _, caller := range callers {
+			t.Run(caller.name, func(t *testing.T) {
+				cctx := f.as(ctx, caller.p)
+				evil := randomEmail("evil")
+
+				changes := []refusedChange{
+					{name: "Update", call: func() error {
+						_, cErr := f.client.Update(cctx, &profilev1.UpdateRequest{
+							Id: f.victim.profileID, Properties: props(t, map[string]any{"au_name": "Changed"}),
+						})
+						return cErr
+					}},
+					{name: "AddContact", call: func() error {
+						_, cErr := f.client.AddContact(cctx, &profilev1.AddContactRequest{
+							Id: f.victim.profileID, Contact: evil,
+						})
+						return cErr
+					}},
+					{name: "AddAddress", call: func() error {
+						_, cErr := f.client.AddAddress(cctx, &profilev1.AddAddressRequest{
+							Id: f.victim.profileID,
+							Address: &profilev1.AddressObject{
+								Id:      util.IDString(),
+								Extra:   "near the main market",
+								Name:    "elsewhere",
+								Country: "KEN",
+								City:    "Nairobi",
+							},
+						})
+						return cErr
+					}},
+					{name: "RemoveContact", call: func() error {
+						_, cErr := f.client.RemoveContact(cctx, &profilev1.RemoveContactRequest{Id: secondID})
+						return cErr
+					}},
+					{name: "CreateContactVerification with a chosen code", call: func() error {
+						_, cErr := f.client.CreateContactVerification(cctx, &profilev1.CreateContactVerificationRequest{
+							Id: util.IDString(), ContactId: secondID, Code: "123456",
+						})
+						return cErr
+					}},
+					{name: "CreateContactVerification", call: func() error {
+						_, cErr := f.client.CreateContactVerification(cctx, &profilev1.CreateContactVerificationRequest{
+							Id: util.IDString(), ContactId: secondID,
+						})
+						return cErr
+					}},
+					{name: "GetContacts", call: func() error {
+						r, cErr := f.client.GetContacts(cctx, &profilev1.GetContactsRequest{Ids: []string{secondID}})
+						if cErr == nil && len(r.GetData()) == 0 {
+							return connect.NewError(connect.CodePermissionDenied, "not readable")
+						}
+						return cErr
+					}},
+					{name: "AddRelationship", call: func() error {
+						_, cErr := f.client.AddRelationship(cctx, &profilev1.AddRelationshipRequest{
+							Id:     caller.p.profileID,
+							Parent: "Profile", ParentId: f.victim.profileID,
+							Child: "Profile", ChildId: caller.p.profileID, Type: profilev1.RelationshipType_MEMBER,
+						})
+						return cErr
+					}},
+					{name: "DeleteRelationship", call: func() error {
+						_, cErr := f.client.DeleteRelationship(cctx, &profilev1.DeleteRelationshipRequest{
+							Id: relationshipID, ParentId: f.victim.profileID,
+						})
+						return cErr
+					}},
+					{name: "RemoveRoster", call: func() error {
+						_, cErr := f.client.RemoveRoster(cctx, &profilev1.RemoveRosterRequest{Id: rosterID})
+						return cErr
+					}},
+					{name: "Merge", call: func() error {
+						_, cErr := f.client.Merge(cctx, &profilev1.MergeRequest{
+							Id: caller.p.profileID, Mergeid: f.victim.profileID,
+						})
+						return cErr
+					}},
+				}
+				assertRefused(t, changes)
+
+				after := f.victimProfile(ctx)
+				assert.NotEqual(t, "Changed", after.GetProperties().AsMap()["au_name"])
+				assert.Empty(t, after.GetAddresses())
+				details := make([]string, 0, len(after.GetContacts()))
+				for _, c := range after.GetContacts() {
+					details = append(details, c.GetDetail())
+				}
+				assert.ElementsMatch(t, f.victimContacts, details, "the victim's contacts changed")
+
+				_, lookupErr := f.client.GetByContact(
+					f.as(ctx, f.service),
+					&profilev1.GetByContactRequest{Contact: evil},
+				)
+				require.Error(t, lookupErr, "a contact added by someone else resolves")
+
+				rels := listRelationships(ctx, t, f, f.victim)
+				assert.Contains(t, rels, relationshipID, "the victim's relationship was removed")
+				assert.NotContains(t, rels, caller.p.profileID)
+
+				assert.Equal(t, []string{rosterID}, rosterIDs(ctx, t, f, f.victim), "the victim's roster changed")
+			})
+		}
+	})
+}
+
+// refusedChange is one call that must be refused.
+type refusedChange struct {
+	name string
+	call func() error
+}
+
+// assertRefused runs every change and expects each to be refused as
+// forbidden, before anything else could fail it.
+func assertRefused(t *testing.T, changes []refusedChange) {
+	t.Helper()
+	for _, change := range changes {
+		err := change.call()
+		if err == nil {
+			t.Errorf("%s on another person's profile succeeded", change.name)
+			continue
+		}
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "%s: %v", change.name, err)
+	}
+}
+
+// listRelationships lists p's relationships through the platform service:
+// people cannot read relationship types under row-level tenancy yet.
+func listRelationships(ctx context.Context, t *testing.T, f *changeFixture, p principal) []string {
+	t.Helper()
+	stream, err := f.client.ListRelationship(f.as(ctx, f.service), &profilev1.ListRelationshipRequest{
+		PeerName: "Profile", PeerId: p.profileID, Count: 50,
+	})
+	require.NoError(t, err)
+	var ids []string
+	for {
+		msg, rErr := stream.Receive()
+		if errors.Is(rErr, io.EOF) {
+			return ids
+		}
+		require.NoError(t, rErr)
+		for _, r := range msg.GetData() {
+			ids = append(ids, r.GetId(), r.GetChildEntry().GetObjectId())
+		}
+	}
+}
+
+func rosterIDs(ctx context.Context, t *testing.T, f *changeFixture, p principal) []string {
+	t.Helper()
+	stream, err := f.client.SearchRoster(
+		f.as(ctx, p),
+		&profilev1.SearchRosterRequest{ProfileId: p.profileID, Count: 50},
+	)
+	require.NoError(t, err)
+	var ids []string
+	for {
+		msg, rErr := stream.Receive()
+		if errors.Is(rErr, io.EOF) {
+			return ids
+		}
+		require.NoError(t, rErr)
+		for _, r := range msg.GetData() {
+			ids = append(ids, r.GetId())
+		}
+	}
+}
+
+// TestVerificationOfAnotherPersonsContact: a code sent to someone else's
+// contact cannot be checked by another person, even an owner.
+func (s *ProfileChangeSuite) TestVerificationOfAnotherPersonsContact() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		contactID := f.contactID(ctx, f.victimContacts[0])
+
+		sent, err := f.client.CreateContactVerification(f.as(ctx, f.service),
+			&profilev1.CreateContactVerificationRequest{Id: util.IDString(), ContactId: contactID, Code: "246810"})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, sent.GetId())
+
+		created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("owner"),
+		})
+		require.NoError(t, err)
+		owner := f.addPerson(ctx, created.GetData().GetId(), f.homeTenant, f.homePart, authz.RoleOwner,
+			authz.PermissionContactsManage)
+
+		_, err = f.client.CheckVerification(f.as(ctx, owner), &profilev1.CheckVerificationRequest{
+			Id: sent.GetId(), Code: "246810",
+		})
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+	})
+}
+
+// TestCreateWithAnExistingContactKeepsItsOwner: an owner creating a profile
+// with a contact the platform already holds, linked to someone or not yet
+// linked, neither claims it nor learns whose it is.
+func (s *ProfileChangeSuite) TestCreateWithAnExistingContactKeepsItsOwner() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+
+		ownerProfile, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("owner"),
+		})
+		require.NoError(t, err)
+		owner := f.addPerson(ctx, ownerProfile.GetData().GetId(), f.homeTenant, f.homePart, authz.RoleOwner)
+
+		// A contact an integration created before its owner signed up.
+		unlinked := randomEmail("unlinked")
+		standalone, err := f.client.CreateContact(f.as(ctx, f.service),
+			&profilev1.CreateContactRequest{Contact: unlinked})
+		require.NoError(t, err)
+
+		testCases := []struct {
+			name    string
+			contact string
+		}{
+			{name: "contact linked to a person", contact: f.victimContacts[0]},
+			{name: "contact with no profile yet", contact: unlinked},
+			{name: "contact with no profile yet, by id", contact: standalone.GetData().GetId()},
+		}
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				created, cErr := f.client.Create(f.as(ctx, owner), &profilev1.CreateRequest{
+					Type: profilev1.ProfileType_PERSON, Contact: tc.contact,
+				})
+				require.Error(t, cErr)
+				assert.Equal(t, connect.CodeAlreadyExists, connect.CodeOf(cErr))
+				assert.Empty(t, created.GetData().GetId(), "the existing profile was disclosed")
+			})
+		}
+
+		resolved, err := f.client.GetByContact(f.as(ctx, f.service),
+			&profilev1.GetByContactRequest{Contact: f.victimContacts[0]})
+		require.NoError(t, err)
+		assert.Equal(t, f.victim.profileID, resolved.GetData().GetId())
+
+		stillUnlinked, err := f.client.GetByContact(f.as(ctx, f.service),
+			&profilev1.GetByContactRequest{Contact: unlinked})
+		require.NoError(t, err)
+		assert.Empty(t, stillUnlinked.GetData().GetId(), "the unlinked contact was claimed")
+	})
+}
+
+// TestSelfServiceChanges: a person holding no partition grant changes their
+// own profile, contacts, verification, relationships and roster, signed in
+// to the partition their profile was created in or to another one.
+func (s *ProfileChangeSuite) TestSelfServiceChanges() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+
+		testCases := []struct {
+			name      string
+			partition string
+		}{
+			{name: "signed in to the home partition", partition: f.homePart},
+			{name: "signed in to a product partition", partition: util.IDString()},
+		}
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+					Type: profilev1.ProfileType_PERSON, Contact: randomEmail("self"),
+				})
+				require.NoError(t, err)
+				me := f.addPerson(ctx, created.GetData().GetId(), f.homeTenant, tc.partition, "")
+				f.selfServiceFlow(ctx, t, me)
+			})
+		}
+	})
+}
+
+func (f *changeFixture) selfServiceFlow(ctx context.Context, t *testing.T, me principal) {
+	mctx := f.as(ctx, me)
+
+	updated, err := f.client.Update(mctx, &profilev1.UpdateRequest{
+		Id: me.profileID, Properties: props(t, map[string]any{"au_name": "Self Named"}),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "Self Named", updated.GetData().GetProperties().AsMap()["au_name"])
+
+	added := randomEmail("added")
+	withContact, err := f.client.AddContact(mctx, &profilev1.AddContactRequest{Id: me.profileID, Contact: added})
+	require.NoError(t, err)
+	addedID := ""
+	for _, c := range withContact.GetData().GetContacts() {
+		if c.GetDetail() == added {
+			addedID = c.GetId()
+		}
+	}
+	require.NotEmpty(t, addedID)
+
+	// A request that names no profile adds to the caller's own.
+	_, err = f.client.AddContact(mctx, &profilev1.AddContactRequest{Contact: randomEmail("unnamed")})
+	require.NoError(t, err)
+
+	_, err = f.client.CreateContactVerification(mctx, &profilev1.CreateContactVerificationRequest{
+		Id: util.IDString(), ContactId: addedID, Code: "111111",
+	})
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "a person chose their own code")
+
+	sent, err := f.client.CreateContactVerification(mctx, &profilev1.CreateContactVerificationRequest{
+		Id: util.IDString(), ContactId: addedID,
+	})
+	require.NoError(t, err)
+	f.waitForVerification(ctx, sent.GetId())
+	checked, err := f.client.CheckVerification(mctx, &profilev1.CheckVerificationRequest{
+		Id: sent.GetId(), Code: "not-the-code",
+	})
+	require.NoError(t, err)
+	assert.False(t, checked.GetSuccess())
+
+	_, err = f.client.CreateContact(mctx, &profilev1.CreateContactRequest{Contact: randomEmail("standalone")})
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "people add contacts with AddContact")
+
+	victimContact := f.contactID(ctx, f.victimContacts[0])
+	read, err := f.client.GetContacts(mctx, &profilev1.GetContactsRequest{Ids: []string{addedID, victimContact}})
+	require.NoError(t, err)
+	require.Len(t, read.GetData(), 1, "a person read a contact that is not theirs")
+	assert.Equal(t, addedID, read.GetData()[0].GetId())
+	assert.Equal(t, []string{victimContact}, read.GetMissingIds())
+
+	removed, err := f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: addedID})
+	require.NoError(t, err)
+	remaining := removed.GetData().GetContacts()
+	require.Len(t, remaining, 2)
+	_, err = f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: remaining[0].GetId()})
+	require.NoError(t, err)
+	_, err = f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: remaining[1].GetId()})
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "the last contact was removed")
+
+	rel, err := f.client.AddRelationship(f.as(ctx, f.service), &profilev1.AddRelationshipRequest{
+		Id:     util.IDString(),
+		Parent: "Profile", ParentId: me.profileID,
+		Child: "Profile", ChildId: util.IDString(), Type: profilev1.RelationshipType_MEMBER,
+	})
+	require.NoError(t, err)
+	_, err = f.client.DeleteRelationship(mctx, &profilev1.DeleteRelationshipRequest{Id: rel.GetData().GetId()})
+	require.NoError(t, err)
+
+	roster, err := f.client.AddRoster(mctx, &profilev1.AddRosterRequest{
+		Data: []*profilev1.RawContact{{Contact: randomEmail("friend")}},
+	})
+	require.NoError(t, err)
+	_, err = f.client.RemoveRoster(mctx, &profilev1.RemoveRosterRequest{Id: roster.GetData()[0].GetId()})
+	require.NoError(t, err)
+	assert.Empty(t, rosterIDs(ctx, t, f, me))
+}
+
+// TestPlatformServiceChanges: a platform service changes any profile under
+// its grant, as service-authentication, payments and identity do.
+func (s *ProfileChangeSuite) TestPlatformServiceChanges() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		sctx := f.as(ctx, f.service)
+
+		_, err := f.client.Update(sctx, &profilev1.UpdateRequest{
+			Id: f.victim.profileID, Properties: props(t, map[string]any{"au_name": "Service Named"}),
+		})
+		require.NoError(t, err)
+
+		second := f.addVictimContact(ctx)
+		secondID := f.contactID(ctx, second)
+
+		sent, err := f.client.CreateContactVerification(sctx, &profilev1.CreateContactVerificationRequest{
+			Id: util.IDString(), ContactId: secondID, Code: "135790",
+		})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, sent.GetId())
+		checked, err := f.client.CheckVerification(sctx, &profilev1.CheckVerificationRequest{
+			Id: sent.GetId(), Code: "135790",
+		})
+		require.NoError(t, err)
+		assert.True(t, checked.GetSuccess())
+
+		_, err = f.client.AddAddress(sctx, &profilev1.AddAddressRequest{
+			Id: f.victim.profileID,
+			Address: &profilev1.AddressObject{
+				Id:      util.IDString(),
+				Extra:   "near the main market",
+				Name:    "office",
+				Country: "KEN",
+				City:    "Nairobi",
+			},
+		})
+		require.NoError(t, err)
+
+		_, err = f.client.RemoveContact(sctx, &profilev1.RemoveContactRequest{Id: secondID})
+		require.NoError(t, err)
+
+		other, err := f.client.Create(sctx, &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("duplicate"),
+		})
+		require.NoError(t, err)
+		merged, err := f.client.Merge(sctx, &profilev1.MergeRequest{
+			Id: f.victim.profileID, Mergeid: other.GetData().GetId(),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, f.victim.profileID, merged.GetData().GetId())
+
+		after := f.victimProfile(ctx)
+		assert.Equal(t, "Service Named", after.GetProperties().AsMap()["au_name"])
+		assert.Len(t, after.GetAddresses(), 1)
+		assert.Len(t, after.GetContacts(), 1)
+	})
+}

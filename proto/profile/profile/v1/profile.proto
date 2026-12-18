@@ -662,17 +662,16 @@ service ProfileService {
       "account_resolve"
     ]
     role_bindings: [
+      // People change their own profile, contacts and addresses through
+      // the self-service paths; profile_update, profile_merge,
+      // contact_manage and address_manage are for platform services.
       {
         role: ROLE_OWNER
         permissions: [
           "profile_view",
           "profile_create",
-          "profile_update",
-          "profile_merge",
-          "contact_manage",
           "roster_view",
           "roster_manage",
-          "address_manage",
           "relationship_view",
           "relationship_manage"
         ]
@@ -682,12 +681,8 @@ service ProfileService {
         permissions: [
           "profile_view",
           "profile_create",
-          "profile_update",
-          "profile_merge",
-          "contact_manage",
           "roster_view",
           "roster_manage",
-          "address_manage",
           "relationship_view",
           "relationship_manage"
         ]
@@ -695,9 +690,6 @@ service ProfileService {
       {
         role: ROLE_OPERATOR
         permissions: [
-          "profile_view",
-          "profile_update",
-          "contact_manage",
           "roster_view",
           "roster_manage",
           "relationship_view"
@@ -706,21 +698,7 @@ service ProfileService {
       {
         role: ROLE_VIEWER
         permissions: [
-          "profile_view",
           "roster_view",
-          "relationship_view"
-        ]
-      },
-      {
-        // Partition members may maintain their own profile, contacts, and
-        // addresses without admin grants (user-scoped platform baseline).
-        role: ROLE_MEMBER
-        permissions: [
-          "profile_view",
-          "profile_update",
-          "contact_manage",
-          "roster_view",
-          "address_manage",
           "relationship_view"
         ]
       },

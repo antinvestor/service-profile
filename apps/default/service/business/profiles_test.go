@@ -911,12 +911,7 @@ func (pts *ProfileTestSuite) Test_profileBusiness_RemoveContact() {
 		ctx, svc := pts.CreateService(t, dep)
 		pb, _ := pts.getProfileBusiness(ctx, svc)
 
-		// Test with non-existent profile ID
-		removeReq := &profilev1.RemoveContactRequest{
-			Id: "non-existent-profile",
-		}
-
-		_, err := pb.RemoveContact(ctx, removeReq)
+		_, err := pb.RemoveContact(ctx, "non-existent-profile", util.IDString())
 		require.Error(t, err, "RemoveContact should fail for non-existent profile")
 	})
 }
