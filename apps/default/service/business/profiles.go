@@ -105,6 +105,13 @@ type ProfileBusiness interface {
 		verificationID string,
 		code, ipAddress string,
 	) (int, bool, error)
+	// ReclaimContact gives a contact whose link was never proven to the
+	// person who has just checked a code a platform service sent to it.
+	ReclaimContact(
+		ctx context.Context,
+		contactID, verificationID string,
+		properties data.JSONMap,
+	) (*profilev1.ProfileObject, error)
 	ToAPI(ctx context.Context, profile *models.Profile) (*profilev1.ProfileObject, error)
 
 	// ListPaymentIdentityReviews lists profiles by payment-name review
@@ -581,41 +588,11 @@ func (pb *profileBusiness) CreateProfile(
 		return pb.GetByID(ctx, contact.ProfileID)
 	}
 
-	pt, repoErr := pb.profileRepo.GetTypeByUID(ctx, request.GetType())
-	if repoErr != nil {
-		return nil, data.ErrorConvertToAPI(repoErr)
+	account, err := pb.createProfileRow(ctx, &p, request.GetType())
+	if err != nil {
+		return nil, err
 	}
 
-	p.ProfileType = *pt
-	p.ProfileTypeID = pt.ID
-
-	// A person owns a chain account from the moment the profile exists. The
-	// account is derived before the transaction opens.
-	var account *models.ProfileAccount
-	if pt.UID == models.ProfileTypeIDMap[profilev1.ProfileType_PERSON] {
-		p.GenID(ctx)
-		var accountErr error
-		account, accountErr = pb.accountBusiness.NewPrimary(ctx, p.GetID())
-		if accountErr != nil {
-			return nil, connect.NewError(connect.CodeUnavailable, accountErr.Error()).WithCause(accountErr)
-		}
-	}
-
-	// The profile row, its account and their facts are written in one
-	// transaction, so the facts are true exactly when the rows exist
-	// (GFOS K5).
-	createErr := pb.createWithHandle(ctx, &p, account, func(created *models.Profile) []*outbox.Event {
-		facts := []*outbox.Event{ProfileCreatedFact(ctx, created)}
-		if account != nil {
-			facts = append(facts, AccountCreatedFact(ctx, account))
-		}
-		return facts
-	})
-	if createErr != nil {
-		return nil, data.ErrorConvertToAPI(createErr)
-	}
-
-	var err error
 	if contact == nil {
 		contact, err = pb.contactBusiness.CreateContact(ctx, contactDetail, data.JSONMap{})
 		if err != nil {
@@ -639,6 +616,49 @@ func (pb *profileBusiness) CreateProfile(
 		account = nil
 	}
 	return pb.profileFromCreated(&p, contact, account)
+}
+
+// createProfileRow writes a new profile of the given type, with a person's
+// chain account, and their facts in one transaction (GFOS K5).
+func (pb *profileBusiness) createProfileRow(
+	ctx context.Context,
+	p *models.Profile,
+	profileType profilev1.ProfileType,
+) (*models.ProfileAccount, error) {
+	pt, repoErr := pb.profileRepo.GetTypeByUID(ctx, profileType)
+	if repoErr != nil {
+		return nil, data.ErrorConvertToAPI(repoErr)
+	}
+
+	p.ProfileType = *pt
+	p.ProfileTypeID = pt.ID
+
+	// A person owns a chain account from the moment the profile exists. The
+	// account is derived before the transaction opens.
+	var account *models.ProfileAccount
+	if pt.UID == models.ProfileTypeIDMap[profilev1.ProfileType_PERSON] {
+		p.GenID(ctx)
+		var accountErr error
+		account, accountErr = pb.accountBusiness.NewPrimary(ctx, p.GetID())
+		if accountErr != nil {
+			return nil, connect.NewError(connect.CodeUnavailable, accountErr.Error()).WithCause(accountErr)
+		}
+	}
+
+	// The profile row, its account and their facts are written in one
+	// transaction, so the facts are true exactly when the rows exist
+	// (GFOS K5).
+	createErr := pb.createWithHandle(ctx, p, account, func(created *models.Profile) []*outbox.Event {
+		facts := []*outbox.Event{ProfileCreatedFact(ctx, created)}
+		if account != nil {
+			facts = append(facts, AccountCreatedFact(ctx, account))
+		}
+		return facts
+	})
+	if createErr != nil {
+		return nil, data.ErrorConvertToAPI(createErr)
+	}
+	return account, nil
 }
 
 // attachCreatedContact links the contact to the profile just created, when
@@ -1014,6 +1034,14 @@ func (pb *profileBusiness) CheckVerification(
 	}
 
 	verificationExpired := verification.ExpiresAt.Before(time.Now())
+	verified := codeMatches && !verificationExpired
+	if verified {
+		// Recorded now, not only when the attempt queue runs: a platform
+		// service may act on the check at once (ReclaimContact).
+		if markErr := pb.contactBusiness.MarkVerificationChecked(ctx, verificationID); markErr != nil {
+			return 0, false, markErr
+		}
+	}
 
-	return verificationAttempts, codeMatches && !verificationExpired, nil
+	return verificationAttempts, verified, nil
 }

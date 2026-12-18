@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"sync"
 	"testing"
 
 	"buf.build/gen/go/antinvestor/notification/connectrpc/go/v2/notification/v1/notificationv1connect"
@@ -54,6 +55,9 @@ type ProfileBaseTestSuite struct {
 	// ticker.
 	Facts     *outboxtest.Recorder
 	FactRelay *outbox.Relay
+
+	// Sent records every notification the service asked to send.
+	Sent NotificationRecorder
 
 	ContactRepo      repository.ContactRepository
 	VerificationRepo repository.VerificationRepository
@@ -191,6 +195,7 @@ func (bs *ProfileBaseTestSuite) CreateService(
 			events.NewClientConnectedSetupQueue(ctx, &cfg, qMan, evtsMan, relationshipRepo),
 			events.NewContactVerificationQueue(&cfg, contactRepo, verificationRepo, bs.GetNotificationCli(t)),
 			events.NewContactVerificationAttemptedQueue(contactRepo, verificationRepo),
+			events.NewContactReclaimedQueue(&cfg, contactRepo, bs.GetNotificationCli(t)),
 		),
 	)
 
@@ -207,25 +212,44 @@ func (bs *ProfileBaseTestSuite) CreateService(
 	return ctx, svc
 }
 
-// noopNotificationHandler accepts every Send and streams no responses. Every
-// other RPC answers CodeUnimplemented.
-type noopNotificationHandler struct {
-	notificationv1connect.UnimplementedNotificationServiceHandler
+// NotificationRecorder keeps the notifications sent to it.
+type NotificationRecorder struct {
+	mu   sync.Mutex
+	sent []*notificationv1.Notification
 }
 
-func (noopNotificationHandler) Send(
+// Sent returns the notifications recorded so far.
+func (r *NotificationRecorder) Sent() []*notificationv1.Notification {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]*notificationv1.Notification(nil), r.sent...)
+}
+
+// recordingNotificationHandler accepts every Send, records its
+// notifications and streams no responses. Every other RPC answers
+// CodeUnimplemented.
+type recordingNotificationHandler struct {
+	notificationv1connect.UnimplementedNotificationServiceHandler
+
+	recorder *NotificationRecorder
+}
+
+func (h recordingNotificationHandler) Send(
 	_ context.Context,
-	_ *notificationv1.SendRequest,
+	req *notificationv1.SendRequest,
 	_ notificationv1connect.NotificationServiceSendServerStream,
 ) error {
+	h.recorder.mu.Lock()
+	defer h.recorder.mu.Unlock()
+	h.recorder.sent = append(h.recorder.sent, req.GetData()...)
 	return nil
 }
 
 // GetNotificationCli returns a notification client wired in-process to a
-// handler that accepts every Send.
+// handler that accepts every Send and records it in Sent.
 func (bs *ProfileBaseTestSuite) GetNotificationCli(_ *testing.T) notificationv1connect.NotificationServiceClient {
 	server := connect.NewServer()
-	notificationv1connect.RegisterNotificationServiceHandler(server, noopNotificationHandler{})
+	notificationv1connect.RegisterNotificationServiceHandler(server, recordingNotificationHandler{recorder: &bs.Sent})
 	return notificationv1connect.NewNotificationServiceClient(connect.NewClient(connectinprocess.New(server)))
 }
 

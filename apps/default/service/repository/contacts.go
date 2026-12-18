@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/antinvestor/service-profile/apps/default/service/models"
+	"github.com/antinvestor/service-profile/internal/outbox"
 )
 
 type contactRepository struct {
@@ -204,6 +205,122 @@ WHERE `+linkedUnknown+` AND ? <> '' AND EXISTS (
 	}
 	out.Legacy = res.RowsAffected
 	return out, nil
+}
+
+// keepsLegacyLink reports, inside tx, whether the person who proves
+// contactID keeps profileID: the contact is its only contact, or the profile
+// was created with it. ErrContactNotLinked reports that contactID is not a
+// legacy link of profileID.
+func keepsLegacyLink(tx *gorm.DB, contactID, profileID string) (bool, error) {
+	var legacy int64
+	if err := tx.Table("contacts").
+		Where("id = ? AND profile_id = ? AND link_source = ? AND deleted_at IS NULL",
+			contactID, profileID, models.ContactLinkedBeforeSources).
+		Count(&legacy).Error; err != nil {
+		return false, err
+	}
+	if legacy != 1 {
+		return false, ErrContactNotLinked
+	}
+	var linked int64
+	if err := tx.Table("contacts").Where("profile_id = ? AND deleted_at IS NULL", profileID).
+		Count(&linked).Error; err != nil {
+		return false, err
+	}
+	if linked <= 1 {
+		return true, nil
+	}
+	return createdWith(tx, contactID, profileID)
+}
+
+// CreationCodeBefore and CreationCodeAfter bound when the code of a
+// profile's sign-up contact was checked, around the profile's creation.
+const (
+	CreationCodeBefore = 15 * time.Minute
+	CreationCodeAfter  = 2 * time.Minute
+)
+
+// createdWith reports whether the profile was created with the contact: a
+// code sent to the contact was checked just before the profile was created,
+// as a sign-up by code does, and the code was issued before the profile
+// existed. Only server-written times are used: the profile's created_at
+// (from its random id) and the code's issued_at and verified_at. A
+// contact's own created_at derives from its deterministic id and says
+// nothing.
+func createdWith(tx *gorm.DB, contactID, profileID string) (bool, error) {
+	var profileCreated []time.Time
+	if err := tx.Table("profiles").Where("id = ?", profileID).Pluck("created_at", &profileCreated).Error; err != nil {
+		return false, err
+	}
+	if len(profileCreated) != 1 {
+		return false, nil
+	}
+	at := profileCreated[0]
+	var checked int64
+	err := tx.Table("verifications").
+		Where("contact_id = ? AND deleted_at IS NULL AND verified_at BETWEEN ? AND ?",
+			contactID, at.Add(-CreationCodeBefore), at.Add(CreationCodeAfter)).
+		// A code issued after the profile existed is no sign-up code.
+		// Codes from before issue times were recorded have none.
+		Where("issued_at IS NULL OR issued_at <= ?", at).
+		Count(&checked).Error
+	return checked > 0, err
+}
+
+func (cr *contactRepository) KeepsLegacyLink(ctx context.Context, contactID, profileID string) (bool, error) {
+	return keepsLegacyLink(cr.Pool().DB(ctx, false), contactID, profileID)
+}
+
+func (cr *contactRepository) ReclaimLegacyLink(
+	ctx context.Context,
+	contactID, fromProfileID, toProfileID, verificationID string,
+	fact *outbox.Event,
+) error {
+	return cr.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		var versions []int64
+		if err := tx.Table("profiles").Where("id = ? AND deleted_at IS NULL", fromProfileID).
+			Pluck("version", &versions).Error; err != nil {
+			return err
+		}
+		if len(versions) != 1 {
+			return ErrContactNotLinked
+		}
+		// Claim the profile the contact leaves, so a contact added or
+		// removed concurrently cannot change the decision below.
+		res := tx.Table("profiles").Where("id = ? AND version = ?", fromProfileID, versions[0]).
+			Updates(map[string]any{"version": gorm.Expr("version + 1"), "modified_at": time.Now().UTC()})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return ErrProfileChanged
+		}
+		keep, err := keepsLegacyLink(tx, contactID, fromProfileID)
+		if err != nil {
+			return err
+		}
+		if keep != (toProfileID == fromProfileID) {
+			return ErrProfileChanged
+		}
+		res = tx.Table("contacts").
+			Where("id = ? AND profile_id = ? AND link_source = ? AND deleted_at IS NULL",
+				contactID, fromProfileID, models.ContactLinkedBeforeSources).
+			Updates(map[string]any{
+				"profile_id":         toProfileID,
+				"link_source":        models.ContactLinkedAfterVerification,
+				"verification_id":    verificationID,
+				"pending_profile_id": "",
+				"pending_since":      nil,
+				"modified_at":        time.Now().UTC(),
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return ErrContactNotLinked
+		}
+		return outbox.Enqueue(tx, fact)
+	})
 }
 
 // unlinked matches a contact linked to no profile.

@@ -57,6 +57,9 @@ type ProfileConfig struct {
 	VerificationRequestsPerPersonDay  int `envDefault:"20" env:"VERIFICATION_REQUESTS_PER_PERSON_DAY"`
 
 	MessageTemplateContactVerification string `envDefault:"template.profilev1.contact.verification" env:"MESSAGE_TEMPLATE_CONTACT_VERIFICATION"`
+	// MessageTemplateContactReclaimed tells the other contacts of a profile
+	// that one of its contacts was given back to the person who controls it.
+	MessageTemplateContactReclaimed string `envDefault:"template.profilev1.contact.reclaimed" env:"MESSAGE_TEMPLATE_CONTACT_RECLAIMED"`
 
 	AuditServiceURI string `envDefault:"" env:"AUDIT_SERVICE_URI"`
 

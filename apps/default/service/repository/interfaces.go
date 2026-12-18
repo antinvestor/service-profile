@@ -84,6 +84,22 @@ type ContactRepository interface {
 	// signInServiceProfileID is the sign-in service's profile, the only
 	// creator whose provider profiles count as linked by a service.
 	BackfillLinkSources(ctx context.Context, signInServiceProfileID string) (LinkSourceBackfill, error)
+	// KeepsLegacyLink reports whether the person who proves contactID, a
+	// legacy link of profileID, keeps that profile: it is the profile's only
+	// contact, or the profile was created with it (a code sent to it was
+	// checked just before the profile was created). ErrContactNotLinked
+	// reports that contactID is not a legacy link of profileID.
+	KeepsLegacyLink(ctx context.Context, contactID, profileID string) (bool, error)
+	// ReclaimLegacyLink links contactID, a legacy link of fromProfileID, as
+	// proven by verificationID to toProfileID (equal to fromProfileID when
+	// the link is confirmed in place) and stages fact, in one transaction
+	// that claims fromProfileID. ErrContactNotLinked or ErrProfileChanged
+	// report that the contact or profile changed meanwhile.
+	ReclaimLegacyLink(
+		ctx context.Context,
+		contactID, fromProfileID, toProfileID, verificationID string,
+		fact *outbox.Event,
+	) error
 }
 
 type VerificationRepository interface {
@@ -105,6 +121,12 @@ type VerificationRepository interface {
 	// DeleteExpiredRequestCounts removes request counters whose window
 	// ended before the given time.
 	DeleteExpiredRequestCounts(ctx context.Context, before time.Time) (int64, error)
+	// MarkChecked records that the verification's code was checked
+	// successfully, unless it already was.
+	MarkChecked(ctx context.Context, verificationID string) error
+	// SpendOnReclaim marks the verification spent on a reclaim. It reports
+	// false when it was already spent.
+	SpendOnReclaim(ctx context.Context, verificationID string) (bool, error)
 }
 
 type RosterRepository interface {

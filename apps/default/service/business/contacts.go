@@ -19,6 +19,7 @@ import (
 	"github.com/antinvestor/service-profile/apps/default/service/events"
 	"github.com/antinvestor/service-profile/apps/default/service/models"
 	"github.com/antinvestor/service-profile/apps/default/service/repository"
+	"github.com/antinvestor/service-profile/internal/outbox"
 )
 
 var (
@@ -71,6 +72,19 @@ type ContactBusiness interface {
 	// ContactIDForDetail is the id the contact for detail has or will have.
 	ContactIDForDetail(ctx context.Context, detail string) string
 	GetVerificationAttempts(ctx context.Context, verificationID string) ([]*models.VerificationAttempt, error)
+	// MarkVerificationChecked records that the verification's code was
+	// checked successfully, as soon as it was.
+	MarkVerificationChecked(ctx context.Context, verificationID string) error
+	// SpendVerificationOnReclaim marks the verification spent on a
+	// reclaim; false when it was spent already.
+	SpendVerificationOnReclaim(ctx context.Context, verificationID string) (bool, error)
+	// KeepsLegacyLink and ReclaimLegacyLink: see repository.ContactRepository.
+	KeepsLegacyLink(ctx context.Context, contactID, profileID string) (bool, error)
+	ReclaimLegacyLink(
+		ctx context.Context,
+		contactID, fromProfileID, toProfileID, verificationID string,
+		fact *outbox.Event,
+	) error
 }
 
 func NewContactBusiness(_ context.Context, cfg *config.ProfileConfig, dek *config.DEK,
@@ -376,6 +390,26 @@ func (cb *contactBusiness) SpendVerificationAttempt(
 	limit int,
 ) (bool, error) {
 	return cb.verificationRepository.SpendAttempt(ctx, verificationID, limit)
+}
+
+func (cb *contactBusiness) MarkVerificationChecked(ctx context.Context, verificationID string) error {
+	return cb.verificationRepository.MarkChecked(ctx, verificationID)
+}
+
+func (cb *contactBusiness) SpendVerificationOnReclaim(ctx context.Context, verificationID string) (bool, error) {
+	return cb.verificationRepository.SpendOnReclaim(ctx, verificationID)
+}
+
+func (cb *contactBusiness) KeepsLegacyLink(ctx context.Context, contactID, profileID string) (bool, error) {
+	return cb.contactRepository.KeepsLegacyLink(ctx, contactID, profileID)
+}
+
+func (cb *contactBusiness) ReclaimLegacyLink(
+	ctx context.Context,
+	contactID, fromProfileID, toProfileID, verificationID string,
+	fact *outbox.Event,
+) error {
+	return cb.contactRepository.ReclaimLegacyLink(ctx, contactID, fromProfileID, toProfileID, verificationID, fact)
 }
 
 func (cb *contactBusiness) GetVerification(

@@ -184,6 +184,7 @@ func runtimeServiceOptions(
 			events.NewContactKeyRotationQueue(
 				cfg, dek, contactRepository,
 			),
+			events.NewContactReclaimedQueue(cfg, contactRepository, notificationCli),
 		),
 	}, factEgress...)
 }
