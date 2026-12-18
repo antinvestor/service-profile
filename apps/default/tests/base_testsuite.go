@@ -268,6 +268,20 @@ func (bs *ProfileBaseTestSuite) WithAuthClaims(
 	return claims.ClaimsToContext(ctx)
 }
 
+// WithServiceClaims adds a platform service's claims (an internal service
+// account) homed in the given tenancy. Platform services link the contact
+// of a profile they create at once; people do not.
+func (bs *ProfileBaseTestSuite) WithServiceClaims(ctx context.Context, tenantID, partitionID string) context.Context {
+	claims := &security.AuthenticationClaims{
+		TenantID:    tenantID,
+		PartitionID: partitionID,
+		Roles:       []string{security.ConstantSystemInternalRole},
+		Ext:         map[string]any{"service_account_id": util.IDString()},
+	}
+	claims.Subject = "service-" + util.IDString()
+	return claims.ClaimsToContext(ctx)
+}
+
 // SeedTenantAccess writes a tenancy_access member tuple so the profile can pass
 // the TenancyAccessChecker (data access layer).
 func (bs *ProfileBaseTestSuite) SeedTenantAccess(

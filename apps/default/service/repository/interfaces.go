@@ -69,6 +69,21 @@ type ContactRepository interface {
 	// profile's last contact. Concurrent removals on one profile cannot
 	// both pass the check: each claims the profile's version.
 	DelinkKeepingOne(ctx context.Context, contactID, profileID string) error
+	// SetPending records profileID as the profile waiting for contactID,
+	// only while the contact is linked to no profile. It reports whether
+	// the contact was updated.
+	SetPending(ctx context.Context, contactID, profileID string) (bool, error)
+	// LinkPending links contactID to profileID when profileID is the
+	// pending profile and the contact is linked to no profile. It reports
+	// whether the contact was linked.
+	LinkPending(ctx context.Context, contactID, profileID string) (bool, error)
+	// ClearPending forgets the pending profile of contactID.
+	ClearPending(ctx context.Context, contactID string) error
+	// BackfillLinkSources records how existing links were made, where the
+	// data shows it, and marks the rest legacy. Idempotent.
+	// signInServiceProfileID is the sign-in service's profile, the only
+	// creator whose provider profiles count as linked by a service.
+	BackfillLinkSources(ctx context.Context, signInServiceProfileID string) (LinkSourceBackfill, error)
 }
 
 type VerificationRepository interface {
@@ -83,10 +98,13 @@ type VerificationRepository interface {
 	// ExpireEarlier ends every unverified, unexpired verification of
 	// contactID issued before issuedAt: a new code replaces the earlier ones.
 	ExpireEarlier(ctx context.Context, contactID string, issuedAt time.Time) error
-	// TakeRequest counts one code request under key, a key that names its
-	// own window, while fewer than limit have been counted. It reports
+	// TakeRequests counts one code request under every limit, or under none:
+	// a request over any limit leaves every counter as it was. It reports
 	// whether the request was counted.
-	TakeRequest(ctx context.Context, key string, limit int, windowEnd time.Time) (bool, error)
+	TakeRequests(ctx context.Context, limits []RequestLimit) (bool, error)
+	// DeleteExpiredRequestCounts removes request counters whose window
+	// ended before the given time.
+	DeleteExpiredRequestCounts(ctx context.Context, before time.Time) (int64, error)
 }
 
 type RosterRepository interface {

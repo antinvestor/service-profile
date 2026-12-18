@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"time"
 
-	"github.com/pitabwire/frame/v3/data"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
 	"github.com/pitabwire/frame/v3/workerpool"
@@ -83,37 +83,70 @@ func (vr *verificationRepository) ExpireEarlier(ctx context.Context, contactID s
 		Updates(map[string]any{"expires_at": now, "modified_at": now}).Error
 }
 
-func (vr *verificationRepository) TakeRequest(
-	ctx context.Context,
-	key string,
-	limit int,
-	windowEnd time.Time,
-) (bool, error) {
-	db := vr.Pool().DB(ctx, false)
+// RequestLimit is one counter a code request must fit under.
+type RequestLimit struct {
+	Key       string
+	Limit     int
+	WindowEnd time.Time
+}
+
+func (vr *verificationRepository) TakeRequests(ctx context.Context, limits []RequestLimit) (bool, error) {
+	counted := true
+	err := vr.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		for _, l := range limits {
+			ok, err := takeRequest(tx, l)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				counted = false
+				return errRequestRefused
+			}
+		}
+		return nil
+	})
+	if errors.Is(err, errRequestRefused) {
+		return false, nil
+	}
+	return counted && err == nil, err
+}
+
+// errRequestRefused rolls back the counters of a refused request.
+var errRequestRefused = errors.New("code request over a limit")
+
+// takeRequest counts one request under l inside tx: a conditional increment
+// of an existing window row, or the window's first row.
+func takeRequest(tx *gorm.DB, l RequestLimit) (bool, error) {
+	if l.Limit < 1 {
+		return false, nil
+	}
+	id := requestCountID(l.Key)
 	increment := func() (bool, error) {
-		res := db.Table("verification_request_counts").
-			Where("id = ? AND count < ?", requestCountID(key), limit).
+		res := tx.Table("verification_request_counts").
+			Where("id = ? AND count < ?", id, l.Limit).
 			Updates(map[string]any{"count": gorm.Expr("count + 1"), "modified_at": time.Now().UTC()})
 		return res.RowsAffected == 1, res.Error
 	}
-	counted, err := increment()
-	if err != nil || counted {
-		return counted, err
+	ok, err := increment()
+	if err != nil || ok {
+		return ok, err
 	}
-	if limit < 1 {
-		return false, nil
+	row := &models.VerificationRequestCount{Count: 1, WindowEnd: l.WindowEnd}
+	row.ID = id
+	res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(row)
+	if res.Error != nil {
+		return false, res.Error
 	}
-	row := &models.VerificationRequestCount{Count: 1, WindowEnd: windowEnd}
-	row.ID = requestCountID(key)
-	createErr := db.Create(row).Error
-	if createErr == nil {
+	if res.RowsAffected == 1 {
 		return true, nil
 	}
-	if !data.ErrorIsDuplicateKey(createErr) {
-		return false, createErr
-	}
-	// Another request created the row first, or it is already full.
+	// The row exists: another request created it, or it is full.
 	return increment()
+}
+
+func (vr *verificationRepository) DeleteExpiredRequestCounts(ctx context.Context, before time.Time) (int64, error) {
+	res := vr.Pool().DB(ctx, false).Exec("DELETE FROM verification_request_counts WHERE window_end < ?", before)
+	return res.RowsAffected, res.Error
 }
 
 // requestCountID fits a request key in an id column.
