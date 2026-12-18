@@ -430,6 +430,31 @@ message CheckVerificationResponse {
 }
 
 // The request message containing the information necessary to remove a contact
+// ReclaimContactRequest names the contact and the checked verification that
+// proves the caller's person controls it.
+message ReclaimContactRequest {
+  // The contact to reclaim.
+  string contact_id = 1 [
+    (buf.validate.field).string.min_len = 3,
+    (buf.validate.field).string.max_len = 40,
+    (buf.validate.field).string.pattern = "[0-9a-z_-]{3,40}"
+  ];
+  // A verification of that contact, issued by the calling service and
+  // checked successfully moments ago. Each verification reclaims once.
+  string verification_id = 2 [
+    (buf.validate.field).string.min_len = 3,
+    (buf.validate.field).string.max_len = 40,
+    (buf.validate.field).string.pattern = "[0-9a-z_-]{3,40}"
+  ];
+  // Properties for the new profile (for example src).
+  google.protobuf.Struct properties = 3;
+}
+
+// ReclaimContactResponse is the new profile the contact now belongs to.
+message ReclaimContactResponse {
+  ProfileObject data = 1;
+}
+
 message RemoveContactRequest {
   string id = 1 [
     (buf.validate.field).string.min_len = 3,
@@ -887,6 +912,25 @@ service ProfileService {
   }
 
   // RemoveContact removes a contact from a profile.
+  // ReclaimContact gives a contact back to the person who has just proven
+  // they control it, when it is linked to another profile by a link made
+  // before link sources were recorded and never proven. The contact moves
+  // to a new profile for that person, the move is recorded as a
+  // profile.contact_reclaimed fact, and the profile it left is told through
+  // its other contacts. Platform services only (the sign-in service, after
+  // a code it issued was checked).
+  rpc ReclaimContact(ReclaimContactRequest) returns (ReclaimContactResponse) {
+    option (common.v1.method_permissions) = {
+      permissions: ["contact_manage"]
+    };
+    option (gnostic.openapi.v3.operation) = {
+      operation_id: "reclaimContact"
+      summary: "Reclaim a contact"
+      description: "Moves a contact whose link to a profile was never proven to a new profile for the person who has just proven control of it with a code. Platform services only."
+      tags: "Contacts"
+    };
+  }
+
   rpc RemoveContact(RemoveContactRequest) returns (RemoveContactResponse) {
     option (common.v1.method_permissions) = {
       permissions: ["contact_manage"]
