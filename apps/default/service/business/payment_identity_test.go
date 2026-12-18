@@ -63,19 +63,24 @@ func observation(t *testing.T, name, contactID string) data.JSONMap {
 type identityFixture struct {
 	userCtx context.Context
 	svcCtx  context.Context
-	pb      business.ProfileBusiness
-	repo    repository.PaymentIdentityRepository
+	// creatorCtx is a platform service in the user's tenancy: it links the
+	// contact of the profiles it creates at once.
+	creatorCtx context.Context
+	pb         business.ProfileBusiness
+	repo       repository.PaymentIdentityRepository
 }
 
 func (pts *ProfileTestSuite) identityFixture(ctx context.Context, svc *frame.Service) identityFixture {
-	userCtx := pts.WithAuthClaims(ctx, util.IDString(), util.IDString(), util.IDString())
+	tenantID, partitionID := util.IDString(), util.IDString()
+	userCtx := pts.WithAuthClaims(ctx, tenantID, partitionID, util.IDString())
 	pb, _ := pts.getProfileBusiness(userCtx, svc)
 	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
 	return identityFixture{
-		userCtx: userCtx,
-		svcCtx:  internalCtx(ctx),
-		pb:      pb,
-		repo:    repository.NewPaymentIdentityRepository(dbPool),
+		creatorCtx: pts.WithServiceClaims(ctx, tenantID, partitionID),
+		userCtx:    userCtx,
+		svcCtx:     internalCtx(ctx),
+		pb:         pb,
+		repo:       repository.NewPaymentIdentityRepository(dbPool),
 	}
 }
 
@@ -83,7 +88,7 @@ func (f identityFixture) createProfile(t *testing.T, name string) *profilev1.Pro
 	t.Helper()
 	props, err := structpb.NewStruct(map[string]any{"au_name": name})
 	require.NoError(t, err)
-	p, err := f.pb.CreateProfile(f.userCtx, &profilev1.CreateRequest{
+	p, err := f.pb.CreateProfile(f.creatorCtx, &profilev1.CreateRequest{
 		Type:       profilev1.ProfileType_PERSON,
 		Contact:    fmt.Sprintf("payer.%s@testing.com", util.RandomAlphaNumericString(10)),
 		Properties: props,

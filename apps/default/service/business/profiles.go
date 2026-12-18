@@ -630,7 +630,7 @@ func (pb *profileBusiness) CreateProfile(
 	// that cannot see those uncommitted rows, so it returned "record not
 	// found" and rolled the whole creation back. Avoiding read-backs lets
 	// the transaction commit.
-	contact, err = pb.contactBusiness.LinkToProfile(ctx, contact, p.GetID())
+	contact, err = pb.attachCreatedContact(ctx, contact, p.GetID())
 	if err != nil {
 		return nil, err
 	}
@@ -639,6 +639,22 @@ func (pb *profileBusiness) CreateProfile(
 		account = nil
 	}
 	return pb.profileFromCreated(&p, contact, account)
+}
+
+// attachCreatedContact links the contact to the profile just created, when
+// the caller links contacts at once. A person creating a profile for
+// someone else cannot prove the contact is theirs: it waits until a code
+// sent to it is checked, and nil is returned.
+func (pb *profileBusiness) attachCreatedContact(
+	ctx context.Context,
+	contact *models.Contact,
+	profileID string,
+) (*models.Contact, error) {
+	if LinksContactsAtOnce(ctx) {
+		return pb.contactBusiness.LinkToProfile(ctx, contact, profileID)
+	}
+	_, err := pb.contactBusiness.MarkPending(ctx, contact, profileID)
+	return nil, err
 }
 
 // profileFromCreated builds a ProfileObject from the just-created profile and
@@ -750,6 +766,10 @@ func (pb *profileBusiness) AddContact(
 
 	extrasMap := data.JSONMap{}
 
+	if !LinksContactsAtOnce(ctx) {
+		return pb.addPendingContact(ctx, profile, request.GetContact(), extrasMap.FromProtoStruct(request.GetExtras()))
+	}
+
 	resp, contactErr := pb.contactBusiness.CreateContact(
 		ctx,
 		request.GetContact(),
@@ -776,6 +796,30 @@ func (pb *profileBusiness) AddContact(
 		return nil, "", getErr
 	}
 	return updatedProfile, verificationID, nil
+}
+
+// addPendingContact records the contact as waiting for the profile and
+// sends it a code. The contact joins the profile, and can be used to sign
+// in, only once that code is checked.
+func (pb *profileBusiness) addPendingContact(
+	ctx context.Context,
+	profile *profilev1.ProfileObject,
+	detail string,
+	extra data.JSONMap,
+) (*profilev1.ProfileObject, string, error) {
+	contact, err := pb.contactBusiness.AddPending(ctx, detail, profile.GetId(), extra)
+	if err != nil {
+		return nil, "", err
+	}
+	if contact.ProfileID == profile.GetId() {
+		return profile, "", nil
+	}
+	// AddContact counted this code against the request limits already.
+	verificationID, err := pb.sendCode(ctx, contact, "", "", 0)
+	if err != nil {
+		return nil, "", err
+	}
+	return profile, verificationID, nil
 }
 
 func (pb *profileBusiness) RemoveContact(

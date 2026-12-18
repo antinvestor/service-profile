@@ -69,6 +69,16 @@ type ContactRepository interface {
 	// profile's last contact. Concurrent removals on one profile cannot
 	// both pass the check: each claims the profile's version.
 	DelinkKeepingOne(ctx context.Context, contactID, profileID string) error
+	// SetPending records profileID as the profile waiting for contactID,
+	// only while the contact is linked to no profile. It reports whether
+	// the contact was updated.
+	SetPending(ctx context.Context, contactID, profileID string) (bool, error)
+	// LinkPending links contactID to profileID when profileID is the
+	// pending profile and the contact is linked to no profile. It reports
+	// whether the contact was linked.
+	LinkPending(ctx context.Context, contactID, profileID string) (bool, error)
+	// ClearPending forgets the pending profile of contactID.
+	ClearPending(ctx context.Context, contactID string) error
 }
 
 type VerificationRepository interface {

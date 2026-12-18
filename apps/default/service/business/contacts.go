@@ -8,6 +8,7 @@ import (
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 	"connectrpc.com/connect/v2"
+	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/data"
 	frevents "github.com/pitabwire/frame/v3/events"
 	"github.com/pitabwire/frame/v3/security"
@@ -41,6 +42,13 @@ type ContactBusiness interface {
 		extra data.JSONMap,
 	) (*models.Contact, error)
 	LinkToProfile(ctx context.Context, contact *models.Contact, profileID string) (*models.Contact, error)
+	// MarkPending records profileID as waiting for an already-loaded
+	// contact that is linked to no profile, persisting just that column.
+	MarkPending(ctx context.Context, contact *models.Contact, profileID string) (*models.Contact, error)
+	// AddPending finds or creates the contact for detail and records
+	// profileID as waiting for it. A contact linked to another profile is
+	// refused without saying whose it is.
+	AddPending(ctx context.Context, detail, profileID string, extra data.JSONMap) (*models.Contact, error)
 	RemoveContact(ctx context.Context, contactID, profileID string) (*models.Contact, error)
 	// RemoveContactKeepingOne unlinks the contact unless it is the profile's
 	// last one, safely against concurrent removals.
@@ -201,11 +209,13 @@ func (cb *contactBusiness) UpdateContact(
 	}
 	if contact.ProfileID == "" {
 		contact.ProfileID = profileID
+		contact.LinkSource = models.ContactLinkedByService
+		contact.PendingProfileID = ""
 	}
 
 	contact.Properties = contact.Properties.Update(extra)
 
-	_, err = cb.contactRepository.Update(ctx, contact, "profile_id", "properties")
+	_, err = cb.contactRepository.Update(ctx, contact, "profile_id", "link_source", "pending_profile_id", "properties")
 	if err != nil {
 		return nil, err
 	}
@@ -222,10 +232,65 @@ func (cb *contactBusiness) LinkToProfile(
 	profileID string,
 ) (*models.Contact, error) {
 	contact.ProfileID = profileID
-	if _, err := cb.contactRepository.Update(ctx, contact, "profile_id"); err != nil {
+	contact.LinkSource = models.ContactLinkedByService
+	contact.PendingProfileID = ""
+	if _, err := cb.contactRepository.Update(
+		ctx,
+		contact,
+		"profile_id",
+		"link_source",
+		"pending_profile_id",
+	); err != nil {
 		return nil, err
 	}
 	return contact, nil
+}
+
+func (cb *contactBusiness) MarkPending(
+	ctx context.Context,
+	contact *models.Contact,
+	profileID string,
+) (*models.Contact, error) {
+	contact.PendingProfileID = profileID
+	if _, err := cb.contactRepository.Update(ctx, contact, "pending_profile_id"); err != nil {
+		return nil, err
+	}
+	return contact, nil
+}
+
+func (cb *contactBusiness) AddPending(
+	ctx context.Context,
+	detail, profileID string,
+	extra data.JSONMap,
+) (*models.Contact, error) {
+	existing, err := cb.GetByDetail(ctx, detail)
+	if err != nil && !frame.ErrorIsNotFound(err) {
+		return nil, err
+	}
+	if len(existing) == 0 {
+		contact, createErr := cb.CreateContact(ctx, detail, extra)
+		if createErr != nil {
+			return nil, createErr
+		}
+		return cb.MarkPending(ctx, contact, profileID)
+	}
+	contact := existing[0]
+	switch contact.ProfileID {
+	case profileID:
+		return contact, nil
+	case "":
+		set, setErr := cb.contactRepository.SetPending(ctx, contact.GetID(), profileID)
+		if setErr != nil {
+			return nil, setErr
+		}
+		if !set {
+			return nil, connect.NewError(connect.CodeAlreadyExists, "the contact is already registered")
+		}
+		contact.PendingProfileID = profileID
+		return contact, nil
+	default:
+		return nil, connect.NewError(connect.CodeAlreadyExists, "the contact is already registered")
+	}
 }
 
 func (cb *contactBusiness) CreateContact(
@@ -322,8 +387,14 @@ func (cb *contactBusiness) VerifyContact(
 		code = util.RandomNumericString(cb.cfg.LengthOfVerificationCode)
 	}
 
+	// A code for a contact waiting to be linked is for the profile it waits
+	// for: checking it links the contact to that profile only.
+	profileID := contact.ProfileID
+	if profileID == "" {
+		profileID = contact.PendingProfileID
+	}
 	verification := &models.Verification{
-		ProfileID: contact.ProfileID,
+		ProfileID: profileID,
 		ContactID: contact.ID,
 		Code:      code,
 		ExpiresAt: expiryTime,

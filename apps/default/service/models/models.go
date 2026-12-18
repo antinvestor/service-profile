@@ -97,10 +97,34 @@ type Contact struct {
 
 	ProfileID string `gorm:"type:varchar(50);index:profile_id"`
 
+	// PendingProfileID is the profile a person asked to add this contact
+	// to. The contact is linked (ProfileID) only after a code sent to it is
+	// checked, so it cannot be used to sign in before then.
+	PendingProfileID string `gorm:"type:varchar(50);index:idx_contacts_pending_profile"`
+	// LinkSource records how ProfileID was set: ContactLinkedByService,
+	// ContactLinkedAfterVerification, or empty for links made before the
+	// source was recorded.
+	LinkSource string `gorm:"type:varchar(20)"`
+
 	Properties data.JSONMap
 
 	VerificationID string `gorm:"type:varchar(50)"`
 }
+
+// How a contact came to be linked to its profile.
+const (
+	// ContactLinkedByService: a platform service linked it, having checked
+	// the contact itself (a sign-in code, an identity provider).
+	ContactLinkedByService = "service"
+	// ContactLinkedAfterVerification: a person added it and then checked a
+	// code sent to it.
+	ContactLinkedAfterVerification = "verified"
+	// ContactLinkedBeforeSources is reported for a link made before the
+	// source was recorded.
+	ContactLinkedBeforeSources = "legacy"
+	// ContactLinkSourceKey names the link source in ContactObject.extra.
+	ContactLinkSourceKey = "link_source"
+)
 
 func (c *Contact) DecryptDetail(decryptionKeyID string, decryptionKeyData []byte) (string, error) {
 	if c.EncryptionKeyID != decryptionKeyID {
@@ -140,6 +164,14 @@ func (c *Contact) ToAPI(dek *config.DEK, partial bool) (*profilev1.ContactObject
 	contactObject.Verified = false
 	if !partial {
 		contactObject.Verified = c.VerificationID != ""
+		if c.ProfileID != "" {
+			source := c.LinkSource
+			if source == "" {
+				source = ContactLinkedBeforeSources
+			}
+			extra := data.JSONMap{ContactLinkSourceKey: source}
+			contactObject.Extra = extra.ToProtoStruct()
+		}
 	}
 
 	return &contactObject, nil

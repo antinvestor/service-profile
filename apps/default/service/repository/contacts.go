@@ -132,7 +132,7 @@ func (cr *contactRepository) DelinkKeepingOne(ctx context.Context, contactID, pr
 		}
 		// Table, not Model: a zero model would get a generated id from its hooks.
 		res = tx.Table("contacts").Where("id = ? AND profile_id = ? AND deleted_at IS NULL", contactID, profileID).
-			Updates(map[string]any{"profile_id": "", "modified_at": time.Now().UTC()})
+			Updates(map[string]any{"profile_id": "", "link_source": "", "modified_at": time.Now().UTC()})
 		if res.Error != nil {
 			return res.Error
 		}
@@ -141,6 +141,37 @@ func (cr *contactRepository) DelinkKeepingOne(ctx context.Context, contactID, pr
 		}
 		return nil
 	})
+}
+
+// unlinked matches a contact linked to no profile.
+const unlinked = "(profile_id IS NULL OR profile_id = '') AND deleted_at IS NULL"
+
+func (cr *contactRepository) SetPending(ctx context.Context, contactID, profileID string) (bool, error) {
+	res := cr.Pool().DB(ctx, false).Table("contacts").
+		Where("id = ? AND "+unlinked, contactID).
+		Updates(map[string]any{"pending_profile_id": profileID, "modified_at": time.Now().UTC()})
+	return res.RowsAffected == 1, res.Error
+}
+
+func (cr *contactRepository) LinkPending(ctx context.Context, contactID, profileID string) (bool, error) {
+	if profileID == "" {
+		return false, nil
+	}
+	res := cr.Pool().DB(ctx, false).Table("contacts").
+		Where("id = ? AND pending_profile_id = ? AND "+unlinked, contactID, profileID).
+		Updates(map[string]any{
+			"profile_id":         profileID,
+			"pending_profile_id": "",
+			"link_source":        models.ContactLinkedAfterVerification,
+			"modified_at":        time.Now().UTC(),
+		})
+	return res.RowsAffected == 1, res.Error
+}
+
+func (cr *contactRepository) ClearPending(ctx context.Context, contactID string) error {
+	return cr.Pool().DB(ctx, false).Table("contacts").
+		Where("id = ?", contactID).
+		Updates(map[string]any{"pending_profile_id": "", "modified_at": time.Now().UTC()}).Error
 }
 
 func (cr *contactRepository) DelinkFromProfile(ctx context.Context, id, profileID string) (*models.Contact, error) {
@@ -154,6 +185,7 @@ func (cr *contactRepository) DelinkFromProfile(ctx context.Context, id, profileI
 	}
 
 	contact.ProfileID = ""
+	contact.LinkSource = ""
 
 	err = cr.Pool().DB(ctx, false).Save(contact).Error
 	return contact, err
