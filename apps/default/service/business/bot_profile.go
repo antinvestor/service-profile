@@ -67,7 +67,8 @@ func (pb *profileBusiness) EnsureBotProfile(
 	name = strings.TrimSpace(name)
 	if !isValidBotProfileID(id) {
 		return nil, false, connect.NewError(connect.CodeInvalidArgument,
-			"id must be 20 to 40 lowercase letters and digits")
+			"id must be 20 to 40 lowercase letters and digits, or the legacy id "+
+				legacySynchronisePartitionsBotProfileID)
 	}
 	if clientID == "" || name == "" {
 		return nil, false, connect.NewError(connect.CodeInvalidArgument, "client_id and name are required")

@@ -2299,7 +2299,11 @@ class EnsureBotProfileRequest extends $pb.GeneratedMessage {
   static EnsureBotProfileRequest? _defaultInstance;
 
   /// The profile id tenancy holds for the service account: 20 to 40
-  /// lowercase letters and digits (an xid, or a longer generated id).
+  /// lowercase letters and digits (an xid, or a longer generated id), or
+  /// exactly "synchronise_partitions", the legacy id the
+  /// synchronise-partitions service account has been bound to since before
+  /// tenancy generated ids. The legacy id is an exact-match exception, not a
+  /// wider format: no other id with an underscore is accepted.
   @$pb.TagNumber(1)
   $core.String get id => $_getSZ(0);
   @$pb.TagNumber(1)
