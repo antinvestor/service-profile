@@ -76,6 +76,17 @@ func (s *ProfileChangeSuite) TestEnsureBotProfile_OnlyTheGrantedAccountMayCall()
 		})
 		require.Error(t, err)
 		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "a placeholder id is refused")
+		// The business layer accepts this legacy id, but the request's
+		// buf.validate pattern on EnsureBotProfileRequest.id refuses it
+		// before the handler runs; this changes once the proto admits it.
+		assert.Contains(t, err.Error(), "does not match regex pattern",
+			"the proto validation rule is what refuses the legacy id over RPC")
+
+		_, err = f.client.EnsureBotProfile(f.as(ctx, tenancy), &profilev1.EnsureBotProfileRequest{
+			Id: "other_bot", ClientId: "other-bot", Name: "other_bot",
+		})
+		require.Error(t, err)
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "an underscore id is refused")
 
 		_, err = f.client.EnsureBotProfile(f.as(ctx, tenancy), &profilev1.EnsureBotProfileRequest{
 			Id: f.victim.profileID, ClientId: "squatter", Name: "squatter",

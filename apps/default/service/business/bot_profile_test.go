@@ -78,6 +78,59 @@ func (pts *ProfileTestSuite) Test_EnsureBotProfile_AcceptsLongerGeneratedIDs() {
 	})
 }
 
+// The synchronise-partitions service account keeps its pre-xid profile id
+// (about 200 grants name it), so that exact id is ensured alongside
+// generated ids; nothing else outside the generated-id format is.
+func (pts *ProfileTestSuite) Test_EnsureBotProfile_AcceptsKnownLegacyIDs() {
+	t := pts.T()
+
+	testcases := []struct {
+		name     string
+		id       string
+		clientID string
+		botName  string
+	}{
+		{
+			name: "legacy synchronise_partitions", id: "synchronise_partitions",
+			clientID: "synchronise-partitions", botName: "synchronise_partitions",
+		},
+		{
+			name: "xid", id: util.IDString(),
+			clientID: "service-legacy-check", botName: "service-legacy-check",
+		},
+		{
+			name: "longer generated id", id: "01m9v31fv2" + strings.ToLower(util.RandomAlphaNumericString(16)),
+			clientID: "service-legacy-long", botName: "service-legacy-long",
+		},
+	}
+
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		pb, _ := pts.getProfileBusiness(ctx, svc)
+
+		for _, tt := range testcases {
+			t.Run(tt.name, func(t *testing.T) {
+				created, wasCreated, err := pb.EnsureBotProfile(ctx, tt.id, tt.clientID, tt.botName)
+				require.NoError(t, err)
+				require.True(t, wasCreated, "the first call creates the profile")
+				require.Equal(t, tt.id, created.GetId(), "the profile keeps the id tenancy holds")
+				require.Equal(t, profilev1.ProfileType_BOT, created.GetType())
+
+				again, wasCreated, err := pb.EnsureBotProfile(ctx, tt.id, tt.clientID, tt.botName)
+				require.NoError(t, err)
+				require.False(t, wasCreated, "a second call finds the profile")
+				require.Equal(t, tt.id, again.GetId())
+
+				stored, err := pb.GetByID(ctx, tt.id)
+				require.NoError(t, err)
+				require.Equal(t, profilev1.ProfileType_BOT, stored.GetType())
+				require.Equal(t, 1, stagedProfileCreatedFacts(ctx, t, svc, tt.id),
+					"exactly one profile.created fact is staged")
+			})
+		}
+	})
+}
+
 func (pts *ProfileTestSuite) Test_EnsureBotProfile_RefusesIDOfNonBotProfile() {
 	t := pts.T()
 
@@ -125,7 +178,12 @@ func (pts *ProfileTestSuite) Test_EnsureBotProfile_RejectsInvalidInput() {
 		botName  string
 	}{
 		{name: "empty id", id: "", clientID: "svc", botName: "svc"},
-		{name: "placeholder id", id: "synchronise_partitions", clientID: "svc", botName: "svc"},
+		{name: "underscore id", id: "other_bot", clientID: "svc", botName: "svc"},
+		{name: "legacy id with suffix", id: "synchronise_partitions2", clientID: "svc", botName: "svc"},
+		{name: "legacy id prefix", id: "synchronise_partition", clientID: "svc", botName: "svc"},
+		{name: "legacy id upper case", id: "Synchronise_partitions", clientID: "svc", botName: "svc"},
+		{name: "legacy id hyphenated", id: "synchronise-partitions", clientID: "svc", botName: "svc"},
+		{name: "legacy id missing client id", id: "synchronise_partitions", clientID: "", botName: "svc"},
 		{name: "id too short", id: "d75qclkpf2t1uum8ij4", clientID: "svc", botName: "svc"},
 		{name: "id too long", id: "01m9v31fv2a86z6dhm111tgn1d01m9v31fv2a86z6d", clientID: "svc", botName: "svc"},
 		{name: "upper case id", id: "D75QCLKPF2T1UUM8IJ4G", clientID: "svc", botName: "svc"},
