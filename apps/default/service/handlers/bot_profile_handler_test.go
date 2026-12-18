@@ -45,7 +45,11 @@ func (s *ProfileChangeSuite) TestEnsureBotProfile_OnlyTheGrantedAccountMayCall()
 		admin := f.addPerson(ctx, util.IDString(), f.homeTenant, f.homePart, authz.RoleAdmin)
 
 		id := util.IDString()
-		request := &profilev1.EnsureBotProfileRequest{Id: id, ClientId: "service-payment-dodo", Name: "service_payment_dodo"}
+		request := &profilev1.EnsureBotProfileRequest{
+			Id:       id,
+			ClientId: "service-payment-dodo",
+			Name:     "service_payment_dodo",
+		}
 
 		for name, caller := range map[string]principal{
 			"service role without the grant": f.service,
