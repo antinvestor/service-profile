@@ -43,6 +43,9 @@ var handlerAuthorizedProcedures = []string{
 	"/profile.v1.ProfileService/CheckVerification",
 	"/profile.v1.ProfileService/SearchRoster",
 	"/profile.v1.ProfileService/AddRelationship",
+	"/profile.v1.ProfileService/DeleteRelationship",
+	"/profile.v1.ProfileService/AddRoster",
+	"/profile.v1.ProfileService/RemoveRoster",
 	"/profile.v1.ProfileService/ListRelationship",
 	// ResolveAccounts checks account_resolve (service role only) itself.
 	"/profile.v1.ProfileService/ResolveAccounts",

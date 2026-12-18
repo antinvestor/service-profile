@@ -57,23 +57,6 @@ func (ps *ProfileServer) checkPermission(ctx context.Context, permission string)
 	return nil
 }
 
-// authorizeContactCreate admits platform services under their grant and any
-// signed-in person: the contact is created unlinked, so it changes no
-// profile, and a person needs it to add or verify a contact of their own.
-func (ps *ProfileServer) authorizeContactCreate(ctx context.Context) error {
-	if business.IsPlatformService(ctx) {
-		return ps.checkPermission(ctx, authz.PermissionContactsManage)
-	}
-	claims := security.ClaimsFromContext(ctx)
-	if claims == nil {
-		return connect.NewError(connect.CodeUnauthenticated, "authentication is required")
-	}
-	if sub, _ := claims.GetSubject(); sub == "" || !business.IsOwnProfile(ctx, sub) {
-		return connect.NewError(connect.CodePermissionDenied, msgPlatformServiceOnly)
-	}
-	return nil
-}
-
 // authorizePlatformService admits only platform services. The function
 // access interceptor has already checked their permission grant.
 func authorizePlatformService(ctx context.Context) error {
@@ -100,53 +83,54 @@ func authorizeOwnedChange(ctx context.Context, ownerID string) error {
 func (ps *ProfileServer) authorizeVerificationRequest(
 	ctx context.Context,
 	request *profilev1.CreateContactVerificationRequest,
-) error {
+) (string, error) {
 	if business.IsPlatformService(ctx) {
-		return ps.checkPermission(ctx, authz.PermissionContactsManage)
+		return "", ps.checkPermission(ctx, authz.PermissionContactsManage)
 	}
 	if request.GetCode() != "" || request.GetDurationToExpire() != "" {
-		return connect.NewError(connect.CodePermissionDenied, msgPlatformServiceOnly)
+		return "", connect.NewError(connect.CodePermissionDenied, msgPlatformServiceOnly)
 	}
 	contact, err := ps.contactBusiness.GetByID(business.OwnerLookupContext(ctx), request.GetContactId())
 	if err != nil {
-		return errorutil.CleanErr(err)
+		return "", errorutil.CleanErr(err)
 	}
-	return authorizeOwnedChange(ctx, contact.ProfileID)
+	return contact.ProfileID, authorizeOwnedChange(ctx, contact.ProfileID)
 }
 
 // authorizeVerificationCheck admits a platform service, or a person checking
 // a code sent to a contact on their own profile.
-func (ps *ProfileServer) authorizeVerificationCheck(ctx context.Context, verificationID string) error {
+func (ps *ProfileServer) authorizeVerificationCheck(ctx context.Context, verificationID string) (string, error) {
 	if business.IsPlatformService(ctx) {
-		return ps.checkPermission(ctx, authz.PermissionContactsManage)
+		return "", ps.checkPermission(ctx, authz.PermissionContactsManage)
 	}
 	lookupCtx := business.OwnerLookupContext(ctx)
 	verification, err := ps.contactBusiness.GetVerification(lookupCtx, verificationID)
 	if err != nil {
-		return errorutil.CleanErr(err)
+		return "", errorutil.CleanErr(err)
 	}
 	contact, err := ps.contactBusiness.GetByID(lookupCtx, verification.ContactID)
 	if err != nil {
-		return errorutil.CleanErr(err)
+		return "", errorutil.CleanErr(err)
 	}
-	return authorizeOwnedChange(ctx, contact.ProfileID)
+	return contact.ProfileID, authorizeOwnedChange(ctx, contact.ProfileID)
 }
 
-// authorizeRelationshipDelete admits a platform service, or a person removing
-// a relationship whose parent is their own profile.
-func (ps *ProfileServer) authorizeRelationshipDelete(ctx context.Context, relationshipID string) error {
+// authorizeRelationshipDelete admits a platform service under its grant, or
+// a person removing a relationship whose parent is their own profile. It
+// returns that profile ("" for a platform service).
+func (ps *ProfileServer) authorizeRelationshipDelete(ctx context.Context, relationshipID string) (string, error) {
 	if business.IsPlatformService(ctx) {
-		return nil
+		return "", ps.checkPermission(ctx, authz.PermissionRelationshipsManage)
 	}
 	relationship, err := ps.relationshipBusiness.GetByID(business.OwnerLookupContext(ctx), relationshipID)
 	if err != nil {
-		return errorutil.CleanErr(err)
+		return "", errorutil.CleanErr(err)
 	}
 	owner := ""
 	if relationship.ParentObject == business.ProfilePeerName {
 		owner = relationship.ParentObjectID
 	}
-	return authorizeOwnedChange(ctx, owner)
+	return owner, authorizeOwnedChange(ctx, owner)
 }
 
 // subjectOf returns the caller's subject, "" without claims.

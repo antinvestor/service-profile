@@ -378,7 +378,7 @@ func (ps *ProfileServer) AddAddress(
 		return nil, err
 	}
 
-	profileObj, err := ps.profileBusiness.AddAddress(ctx, request)
+	profileObj, err := ps.profileBusiness.AddAddress(business.SelfAccessContext(ctx, request.GetId()), request)
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
 	}
@@ -407,7 +407,8 @@ func (ps *ProfileServer) AddContact(
 		return nil, err
 	}
 
-	profileObj, verificationID, err := ps.profileBusiness.AddContact(ctx, request)
+	profileObj, verificationID, err := ps.profileBusiness.AddContact(
+		business.SelfAccessContext(ctx, request.GetId()), request)
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
 	}
@@ -428,7 +429,8 @@ func (ps *ProfileServer) CreateContact(
 	ctx context.Context,
 	request *profilev1.CreateContactRequest,
 ) (*profilev1.CreateContactResponse, error) {
-	if err := ps.authorizeContactCreate(ctx); err != nil {
+	// People add contacts to their own profile with AddContact.
+	if err := authorizePlatformService(ctx); err != nil {
 		return nil, err
 	}
 	createReq := request
@@ -492,12 +494,14 @@ func (ps *ProfileServer) GetContacts(
 func (ps *ProfileServer) CreateContactVerification(
 	ctx context.Context,
 	request *profilev1.CreateContactVerificationRequest) (*profilev1.CreateContactVerificationResponse, error) {
-	if err := ps.authorizeVerificationRequest(ctx, request); err != nil {
+	ownerID, err := ps.authorizeVerificationRequest(ctx, request)
+	if err != nil {
 		return nil, err
 	}
+	ctx = business.SelfAccessContext(ctx, ownerID)
 
-	expiryDuration, err := time.ParseDuration(request.GetDurationToExpire())
-	if err != nil {
+	expiryDuration, parseErr := time.ParseDuration(request.GetDurationToExpire())
+	if parseErr != nil {
 		expiryDuration = 0
 	}
 
@@ -522,9 +526,11 @@ func (ps *ProfileServer) CheckVerification(
 	ctx context.Context,
 	request *profilev1.CheckVerificationRequest,
 ) (*profilev1.CheckVerificationResponse, error) {
-	if err := ps.authorizeVerificationCheck(ctx, request.GetId()); err != nil {
+	ownerID, err := ps.authorizeVerificationCheck(ctx, request.GetId())
+	if err != nil {
 		return nil, err
 	}
+	ctx = business.SelfAccessContext(ctx, ownerID)
 
 	verificationAttempts, verified, err := ps.profileBusiness.CheckVerification(
 		ctx,
@@ -627,6 +633,15 @@ func (ps *ProfileServer) AddRoster(
 	ctx context.Context,
 	request *profilev1.AddRosterRequest,
 ) (*profilev1.AddRosterResponse, error) {
+	if business.IsPlatformService(ctx) {
+		if err := ps.checkPermission(ctx, authz.PermissionRosterManage); err != nil {
+			return nil, err
+		}
+	} else if !business.IsOwnProfile(ctx, subjectOf(ctx)) {
+		// The roster belongs to the caller; partner service accounts have none here.
+		return nil, connect.NewError(connect.CodePermissionDenied, msgNotOwnProfile)
+	}
+
 	roster, err := ps.rosterBusiness.CreateRoster(ctx, request)
 
 	if err != nil {
@@ -645,7 +660,7 @@ func (ps *ProfileServer) RemoveRoster(
 	if err != nil {
 		return nil, errorutil.CleanErr(err)
 	}
-	if err = authorizeOwnedChange(ctx, entry.ProfileID); err != nil {
+	if err = ps.authorizeProfileChange(ctx, entry.ProfileID, authz.PermissionRosterManage); err != nil {
 		return nil, err
 	}
 
@@ -695,11 +710,13 @@ func (ps *ProfileServer) DeleteRelationship(
 	ctx context.Context,
 	request *profilev1.DeleteRelationshipRequest,
 ) (*profilev1.DeleteRelationshipResponse, error) {
-	if err := ps.authorizeRelationshipDelete(ctx, request.GetId()); err != nil {
+	ownerID, err := ps.authorizeRelationshipDelete(ctx, request.GetId())
+	if err != nil {
 		return nil, err
 	}
 
-	relationshipObj, err := ps.relationshipBusiness.DeleteRelationship(ctx, request)
+	relationshipObj, err := ps.relationshipBusiness.DeleteRelationship(
+		business.SelfAccessContext(ctx, ownerID), request)
 
 	if err != nil {
 		return nil, errorutil.CleanErr(err)

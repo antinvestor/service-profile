@@ -44,6 +44,7 @@ func internalCtx(ctx context.Context) context.Context {
 		TenantID:    util.IDString(),
 		PartitionID: util.IDString(),
 		Roles:       []string{security.ConstantSystemInternalRole},
+		Ext:         map[string]any{"service_account_id": util.IDString()},
 	}
 	claims.Subject = "service-payment-" + util.IDString()
 	return claims.ClaimsToContext(ctx)

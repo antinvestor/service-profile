@@ -177,11 +177,11 @@ func NewPaymentIdentityBusiness(
 	}
 }
 
-// IsInternalCaller reports whether the request comes from an internal
-// service (or a platform operator holding the internal role).
+// IsInternalCaller reports whether the request comes from a platform
+// service (see IsPlatformService). People holding the internal role are not
+// internal callers.
 func IsInternalCaller(ctx context.Context) bool {
-	claims := security.ClaimsFromContext(ctx)
-	return claims != nil && claims.IsInternalSystem()
+	return IsPlatformService(ctx)
 }
 
 // ProfileName returns the person's name from profile properties.

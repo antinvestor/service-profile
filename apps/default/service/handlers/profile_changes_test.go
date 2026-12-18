@@ -189,6 +189,11 @@ func (f *changeFixture) addPerson(
 	return principal{token: f.register(c), profileID: profileID}
 }
 
+// withRoles replaces the roles on p's token.
+func (f *changeFixture) withRoles(p principal, roles ...string) {
+	f.auth.claims[p.token].Roles = roles
+}
+
 // addServiceAccount registers a service account holding the service role
 // in the partition. role is "internal" for a platform service and
 // "external" for a partner account.
@@ -320,6 +325,17 @@ func (s *ProfileChangeSuite) TestProfileChangesNeedTheOwner() {
 			"X-Tenant-Id": f.homeTenant, "X-Partition-Id": f.homePart, "X-Access-Id": util.IDString(),
 		}
 
+		// A root partition owner: people there carry the internal role but
+		// are not service accounts.
+		rootTenant, rootPart := util.IDString(), util.IDString()
+		rootOwner := f.addPerson(ctx, newProfile("root"), rootTenant, rootPart, authz.RoleOwner)
+		f.withRoles(rootOwner, security.ConstantSystemInternalRole)
+		rootOverriding := f.addPerson(ctx, newProfile("rootover"), rootTenant, rootPart, authz.RoleOwner)
+		f.withRoles(rootOverriding, security.ConstantSystemInternalRole)
+		rootOverriding.headers = map[string]string{
+			"X-Tenant-Id": f.homeTenant, "X-Partition-Id": f.homePart, "X-Access-Id": util.IDString(),
+		}
+
 		callers := []struct {
 			name string
 			p    principal
@@ -330,6 +346,8 @@ func (s *ProfileChangeSuite) TestProfileChangesNeedTheOwner() {
 			{name: "admin of another partition", p: foreignAdmin},
 			{name: "partner service account", p: partner},
 			{name: "owner sending tenancy override headers", p: overriding},
+			{name: "root partition owner", p: rootOwner},
+			{name: "root partition owner sending tenancy override headers", p: rootOverriding},
 		}
 
 		for _, caller := range callers {
@@ -382,7 +400,7 @@ func (s *ProfileChangeSuite) TestProfileChangesNeedTheOwner() {
 					{name: "GetContacts", call: func() error {
 						r, cErr := f.client.GetContacts(cctx, &profilev1.GetContactsRequest{Ids: []string{secondID}})
 						if cErr == nil && len(r.GetData()) == 0 {
-							return connect.NewError(connect.CodeNotFound, "not readable")
+							return connect.NewError(connect.CodePermissionDenied, "not readable")
 						}
 						return cErr
 					}},
@@ -445,7 +463,7 @@ type refusedChange struct {
 }
 
 // assertRefused runs every change and expects each to be refused as
-// forbidden or not found.
+// forbidden, before anything else could fail it.
 func assertRefused(t *testing.T, changes []refusedChange) {
 	t.Helper()
 	for _, change := range changes {
@@ -454,9 +472,7 @@ func assertRefused(t *testing.T, changes []refusedChange) {
 			t.Errorf("%s on another person's profile succeeded", change.name)
 			continue
 		}
-		assert.Contains(t,
-			[]connect.Code{connect.CodePermissionDenied, connect.CodeNotFound},
-			connect.CodeOf(err), "%s: %v", change.name, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "%s: %v", change.name, err)
 	}
 }
 
@@ -580,92 +596,109 @@ func (s *ProfileChangeSuite) TestCreateWithAnExistingContactKeepsItsOwner() {
 	})
 }
 
-// TestSelfServiceChanges: a person with no partition grant beyond access
-// changes their own profile, contacts, verification, relationships and
-// roster.
+// TestSelfServiceChanges: a person holding no partition grant changes their
+// own profile, contacts, verification, relationships and roster, signed in
+// to the partition their profile was created in or to another one.
 func (s *ProfileChangeSuite) TestSelfServiceChanges() {
 	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
 		f := s.newChangeFixture(t, dep)
 		ctx := t.Context()
-		created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
-			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("self"),
-		})
-		require.NoError(t, err)
-		// Only profile_view, as people hold once partition grants are
-		// narrowed; roster and relationship removal still need their grant.
-		me := f.addPerson(ctx, created.GetData().GetId(), f.homeTenant, f.homePart, "",
-			authz.PermissionRosterManage, authz.PermissionRelationshipsManage)
-		mctx := f.as(ctx, me)
 
-		updated, err := f.client.Update(mctx, &profilev1.UpdateRequest{
-			Id: me.profileID, Properties: props(t, map[string]any{"au_name": "Self Named"}),
-		})
-		require.NoError(t, err)
-		assert.Equal(t, "Self Named", updated.GetData().GetProperties().AsMap()["au_name"])
-
-		added := randomEmail("added")
-		// The profile widget names no profile: it is the caller's own.
-		withContact, err := f.client.AddContact(mctx, &profilev1.AddContactRequest{Contact: added})
-		require.NoError(t, err)
-		addedID := ""
-		for _, c := range withContact.GetData().GetContacts() {
-			if c.GetDetail() == added {
-				addedID = c.GetId()
-			}
+		testCases := []struct {
+			name      string
+			partition string
+		}{
+			{name: "signed in to the home partition", partition: f.homePart},
+			{name: "signed in to a product partition", partition: util.IDString()},
 		}
-		require.NotEmpty(t, addedID)
-
-		_, err = f.client.CreateContactVerification(mctx, &profilev1.CreateContactVerificationRequest{
-			Id: util.IDString(), ContactId: addedID, Code: "111111",
-		})
-		require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "a person chose their own code")
-
-		sent, err := f.client.CreateContactVerification(mctx, &profilev1.CreateContactVerificationRequest{
-			Id: util.IDString(), ContactId: addedID,
-		})
-		require.NoError(t, err)
-		f.waitForVerification(ctx, sent.GetId())
-		checked, err := f.client.CheckVerification(mctx, &profilev1.CheckVerificationRequest{
-			Id: sent.GetId(), Code: "not-the-code",
-		})
-		require.NoError(t, err)
-		assert.False(t, checked.GetSuccess())
-
-		_, err = f.client.CreateContact(mctx, &profilev1.CreateContactRequest{Contact: randomEmail("standalone")})
-		require.NoError(t, err)
-
-		victimContact := f.contactID(ctx, f.victimContacts[0])
-		read, err := f.client.GetContacts(mctx, &profilev1.GetContactsRequest{Ids: []string{addedID, victimContact}})
-		require.NoError(t, err)
-		require.Len(t, read.GetData(), 1, "a person read a contact that is not theirs")
-		assert.Equal(t, addedID, read.GetData()[0].GetId())
-		assert.Equal(t, []string{victimContact}, read.GetMissingIds())
-
-		removed, err := f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: addedID})
-		require.NoError(t, err)
-		require.Len(t, removed.GetData().GetContacts(), 1)
-		_, err = f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{
-			Id: removed.GetData().GetContacts()[0].GetId(),
-		})
-		require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "the last contact was removed")
-
-		rel, err := f.client.AddRelationship(f.as(ctx, f.service), &profilev1.AddRelationshipRequest{
-			Id:     util.IDString(),
-			Parent: "Profile", ParentId: me.profileID,
-			Child: "Profile", ChildId: util.IDString(), Type: profilev1.RelationshipType_MEMBER,
-		})
-		require.NoError(t, err)
-		_, err = f.client.DeleteRelationship(mctx, &profilev1.DeleteRelationshipRequest{Id: rel.GetData().GetId()})
-		require.NoError(t, err)
-
-		roster, err := f.client.AddRoster(mctx, &profilev1.AddRosterRequest{
-			Data: []*profilev1.RawContact{{Contact: randomEmail("friend")}},
-		})
-		require.NoError(t, err)
-		_, err = f.client.RemoveRoster(mctx, &profilev1.RemoveRosterRequest{Id: roster.GetData()[0].GetId()})
-		require.NoError(t, err)
-		assert.Empty(t, rosterIDs(ctx, t, f, me))
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+					Type: profilev1.ProfileType_PERSON, Contact: randomEmail("self"),
+				})
+				require.NoError(t, err)
+				me := f.addPerson(ctx, created.GetData().GetId(), f.homeTenant, tc.partition, "")
+				f.selfServiceFlow(ctx, t, me)
+			})
+		}
 	})
+}
+
+func (f *changeFixture) selfServiceFlow(ctx context.Context, t *testing.T, me principal) {
+	mctx := f.as(ctx, me)
+
+	updated, err := f.client.Update(mctx, &profilev1.UpdateRequest{
+		Id: me.profileID, Properties: props(t, map[string]any{"au_name": "Self Named"}),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "Self Named", updated.GetData().GetProperties().AsMap()["au_name"])
+
+	added := randomEmail("added")
+	withContact, err := f.client.AddContact(mctx, &profilev1.AddContactRequest{Id: me.profileID, Contact: added})
+	require.NoError(t, err)
+	addedID := ""
+	for _, c := range withContact.GetData().GetContacts() {
+		if c.GetDetail() == added {
+			addedID = c.GetId()
+		}
+	}
+	require.NotEmpty(t, addedID)
+
+	// A request that names no profile adds to the caller's own.
+	_, err = f.client.AddContact(mctx, &profilev1.AddContactRequest{Contact: randomEmail("unnamed")})
+	require.NoError(t, err)
+
+	_, err = f.client.CreateContactVerification(mctx, &profilev1.CreateContactVerificationRequest{
+		Id: util.IDString(), ContactId: addedID, Code: "111111",
+	})
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "a person chose their own code")
+
+	sent, err := f.client.CreateContactVerification(mctx, &profilev1.CreateContactVerificationRequest{
+		Id: util.IDString(), ContactId: addedID,
+	})
+	require.NoError(t, err)
+	f.waitForVerification(ctx, sent.GetId())
+	checked, err := f.client.CheckVerification(mctx, &profilev1.CheckVerificationRequest{
+		Id: sent.GetId(), Code: "not-the-code",
+	})
+	require.NoError(t, err)
+	assert.False(t, checked.GetSuccess())
+
+	_, err = f.client.CreateContact(mctx, &profilev1.CreateContactRequest{Contact: randomEmail("standalone")})
+	require.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err), "people add contacts with AddContact")
+
+	victimContact := f.contactID(ctx, f.victimContacts[0])
+	read, err := f.client.GetContacts(mctx, &profilev1.GetContactsRequest{Ids: []string{addedID, victimContact}})
+	require.NoError(t, err)
+	require.Len(t, read.GetData(), 1, "a person read a contact that is not theirs")
+	assert.Equal(t, addedID, read.GetData()[0].GetId())
+	assert.Equal(t, []string{victimContact}, read.GetMissingIds())
+
+	removed, err := f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: addedID})
+	require.NoError(t, err)
+	remaining := removed.GetData().GetContacts()
+	require.Len(t, remaining, 2)
+	_, err = f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: remaining[0].GetId()})
+	require.NoError(t, err)
+	_, err = f.client.RemoveContact(mctx, &profilev1.RemoveContactRequest{Id: remaining[1].GetId()})
+	require.Equal(t, connect.CodeFailedPrecondition, connect.CodeOf(err), "the last contact was removed")
+
+	rel, err := f.client.AddRelationship(f.as(ctx, f.service), &profilev1.AddRelationshipRequest{
+		Id:     util.IDString(),
+		Parent: "Profile", ParentId: me.profileID,
+		Child: "Profile", ChildId: util.IDString(), Type: profilev1.RelationshipType_MEMBER,
+	})
+	require.NoError(t, err)
+	_, err = f.client.DeleteRelationship(mctx, &profilev1.DeleteRelationshipRequest{Id: rel.GetData().GetId()})
+	require.NoError(t, err)
+
+	roster, err := f.client.AddRoster(mctx, &profilev1.AddRosterRequest{
+		Data: []*profilev1.RawContact{{Contact: randomEmail("friend")}},
+	})
+	require.NoError(t, err)
+	_, err = f.client.RemoveRoster(mctx, &profilev1.RemoveRosterRequest{Id: roster.GetData()[0].GetId()})
+	require.NoError(t, err)
+	assert.Empty(t, rosterIDs(ctx, t, f, me))
 }
 
 // TestPlatformServiceChanges: a platform service changes any profile under
