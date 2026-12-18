@@ -16,8 +16,8 @@ type SettingAuditRepository interface {
 	GetByRef(ctx context.Context, ref string) ([]models.SettingAudit, error)
 	// BlankUnkeyedFingerprints removes from the trail of refs the
 	// fingerprints that are a plain hash of a value, and keeps the keyed ones
-	// of sealed values. A setting that still holds a value in plain text is
-	// left alone. It returns how many rows changed.
+	// of sealed values. A setting that still holds a value in plain text, live or
+	// deleted, is left alone. It returns how many rows changed.
 	BlankUnkeyedFingerprints(ctx context.Context, refs ...string) (int64, error)
 }
 
@@ -46,11 +46,11 @@ func (repo *settingAuditRepository) GetByRef(ctx context.Context, ref string) ([
 	return settingAudit, nil
 }
 
-// noPlaintextLeft selects audit rows of settings without a live value in plain
-// text: each is sealed, or deleted.
+// noPlaintextLeft selects audit rows of settings with no value in plain text,
+// live or deleted: each is sealed, or deleted and cleared.
 const noPlaintextLeft = `NOT EXISTS (
 	SELECT 1 FROM setting_vals v
-	WHERE v.ref = setting_audits.ref AND v.deleted_at IS NULL AND v.secret = ? AND v.detail <> ?)`
+	WHERE v.ref = setting_audits.ref AND v.secret = ? AND v.detail <> ?)`
 
 // notKeyed selects a secret row's old fingerprint that no sealed value of the
 // setting ever had: sealing always records the keyed fingerprint it produced.
