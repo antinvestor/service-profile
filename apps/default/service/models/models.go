@@ -101,6 +101,9 @@ type Contact struct {
 	// to. The contact is linked (ProfileID) only after a code sent to it is
 	// checked, so it cannot be used to sign in before then.
 	PendingProfileID string `gorm:"type:varchar(50);index:idx_contacts_pending_profile"`
+	// PendingSince is when PendingProfileID was recorded. Another person may
+	// take over a wait older than ContactPendingTakeover.
+	PendingSince *time.Time
 	// LinkSource records how ProfileID was set: ContactLinkedByService,
 	// ContactLinkedAfterVerification, or empty for links made before the
 	// source was recorded.
@@ -110,6 +113,10 @@ type Contact struct {
 
 	VerificationID string `gorm:"type:varchar(50)"`
 }
+
+// ContactPendingTakeover is how long a person's unconfirmed wait on a
+// contact holds before someone else may wait on it instead.
+const ContactPendingTakeover = 15 * time.Minute
 
 // How a contact came to be linked to its profile.
 const (
@@ -219,6 +226,10 @@ type Verification struct {
 	// IssuedAt is when the code was asked for. A later code for the same
 	// contact ends this one, whatever order the queue stores them in.
 	IssuedAt time.Time `json:"issued_at"`
+	// RequestedBy is the person who asked for the code; empty when a
+	// platform service did. Only a code the waiting profile asked for can
+	// link a pending contact to it.
+	RequestedBy string `gorm:"type:varchar(50)" json:"requested_by"`
 }
 
 // VerificationRequestCount counts the codes issued for one key (a contact or

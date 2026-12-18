@@ -81,7 +81,9 @@ type ContactRepository interface {
 	ClearPending(ctx context.Context, contactID string) error
 	// BackfillLinkSources records how existing links were made, where the
 	// data shows it, and marks the rest legacy. Idempotent.
-	BackfillLinkSources(ctx context.Context) (LinkSourceBackfill, error)
+	// signInServiceProfileID is the sign-in service's profile, the only
+	// creator whose provider profiles count as linked by a service.
+	BackfillLinkSources(ctx context.Context, signInServiceProfileID string) (LinkSourceBackfill, error)
 }
 
 type VerificationRepository interface {

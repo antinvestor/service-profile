@@ -128,7 +128,19 @@ func (vaq *ContactVerificationAttemptedQueue) linkPending(
 	contact *models.Contact,
 	verification *models.Verification,
 ) error {
-	if contact.PendingProfileID == "" || contact.PendingProfileID != verification.ProfileID {
+	if contact.PendingProfileID == "" {
+		return nil
+	}
+	if verification.RequestedBy == "" && contact.ProfileID == "" {
+		// A platform service checked the contact (a sign-in): its link wins,
+		// and the person's unconfirmed claim is dropped.
+		logger.WithFields(map[string]any{
+			"contact_id":         contact.GetID(),
+			"pending_profile_id": contact.PendingProfileID,
+		}).Info("audit: a platform verification dropped a pending claim on the contact")
+		return vaq.ContactRepo.ClearPending(ctx, contact.GetID())
+	}
+	if contact.PendingProfileID != verification.ProfileID || verification.RequestedBy != contact.PendingProfileID {
 		return nil
 	}
 	log := logger.WithFields(map[string]any{

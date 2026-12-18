@@ -251,9 +251,17 @@ func (cb *contactBusiness) MarkPending(
 	contact *models.Contact,
 	profileID string,
 ) (*models.Contact, error) {
+	now := time.Now().UTC()
 	contact.PendingProfileID = profileID
+	contact.PendingSince = &now
 	contact.LinkSource = models.ContactLinkPending
-	if _, err := cb.contactRepository.Update(ctx, contact, "pending_profile_id", "link_source"); err != nil {
+	if _, err := cb.contactRepository.Update(
+		ctx,
+		contact,
+		"pending_profile_id",
+		"pending_since",
+		"link_source",
+	); err != nil {
 		return nil, err
 	}
 	return contact, nil
@@ -406,16 +414,25 @@ func (cb *contactBusiness) VerifyContact(
 
 	// A code for a contact waiting to be linked is for the profile it waits
 	// for: checking it links the contact to that profile only.
+	// A code for a contact waiting to be linked is for the waiting profile
+	// only when that profile's person asked for it. A code a platform
+	// service issues (sign-in) carries the contact's own profile: empty for
+	// a pending contact, so checking it can never link the pending claim.
+	requestedBy := ""
+	if claims := security.ClaimsFromContext(ctx); claims != nil && !IsPlatformService(ctx) {
+		requestedBy, _ = claims.GetSubject()
+	}
 	profileID := contact.ProfileID
-	if profileID == "" {
+	if profileID == "" && requestedBy != "" && requestedBy == contact.PendingProfileID {
 		profileID = contact.PendingProfileID
 	}
 	verification := &models.Verification{
-		ProfileID: profileID,
-		ContactID: contact.ID,
-		Code:      code,
-		ExpiresAt: expiryTime,
-		IssuedAt:  time.Now().UTC(),
+		ProfileID:   profileID,
+		ContactID:   contact.ID,
+		Code:        code,
+		ExpiresAt:   expiryTime,
+		IssuedAt:    time.Now().UTC(),
+		RequestedBy: requestedBy,
 	}
 
 	verification.GenID(ctx)

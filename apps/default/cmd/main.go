@@ -345,7 +345,13 @@ const (
 // It logs counts only.
 func backfillContactLinkSources(ctx context.Context, svc *frame.Service) error {
 	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
-	counts, err := repository.NewContactRepository(ctx, dbPool, svc.WorkManager()).BackfillLinkSources(ctx)
+	cfg, _ := svc.Config().(*aconfig.ProfileConfig)
+	signInService := ""
+	if cfg != nil {
+		signInService = cfg.AuthenticationServiceProfileID
+	}
+	counts, err := repository.NewContactRepository(ctx, dbPool, svc.WorkManager()).
+		BackfillLinkSources(ctx, signInService)
 	if err != nil {
 		return err
 	}
