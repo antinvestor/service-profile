@@ -35,7 +35,7 @@ func migrateSecrets(ctx context.Context, svc *frame.Service, ring *secrets.KeyRi
 		repository.NewReferenceRepository(ctx, dbPool, workMan),
 		repository.NewSettingValRepository(ctx, dbPool, workMan),
 		secrets.NewBox(ring, repository.NewTenantKeyRepository(ctx, dbPool, workMan)),
-		business.KnownCredentialKeys(),
+		business.SensitiveSettings(),
 	)
 	_, err := migrator.Run(ctx)
 	return err

@@ -95,11 +95,14 @@ func actor(ctx context.Context) string {
 	return "system"
 }
 
-func fingerprintOf(val *models.SettingVal) string {
+// fingerprintOf identifies a value in the audit trail. A credential still in
+// plain text has none: an unkeyed hash of it would let audit readers confirm
+// guesses.
+func fingerprintOf(ref *models.SettingRef, val *models.SettingVal) string {
 	if val == nil {
 		return ""
 	}
-	if val.Secret {
+	if isSecret(ref, val) {
 		return val.Fingerprint
 	}
 	return secrets.PlainFingerprint(val.Detail)
@@ -178,12 +181,12 @@ func (nb *settingsBusiness) Get(
 			Data: &settingsv1.SettingObject{Id: "", Key: req.GetKey(), Value: ""},
 		}, nil
 	}
-	if sVal.Secret {
+	if isSecret(sRef, sVal) {
 		if err = nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
 			return nil, err
 		}
 	}
-	return &settingsv1.GetResponse{Data: sVal.ToAPI(sRef)}, nil
+	return &settingsv1.GetResponse{Data: toAPI(sRef, sVal)}, nil
 }
 
 func (nb *settingsBusiness) Set(
@@ -197,7 +200,7 @@ func (nb *settingsBusiness) Set(
 		return nil, err
 	}
 
-	secret := req.GetSecret() || (sVal != nil && sVal.Secret)
+	secret := req.GetSecret() || (sVal != nil && sVal.Secret) || isSensitive(ref, sRef)
 	if secret || isProtected(ref, sRef) {
 		if err = nb.requireRestrictedWrite(ctx); err != nil {
 			return nil, err
@@ -225,7 +228,7 @@ func (nb *settingsBusiness) Set(
 	if err != nil {
 		return nil, err
 	}
-	return &settingsv1.SetResponse{Data: sVal.ToAPI(sRef)}, nil
+	return &settingsv1.SetResponse{Data: toAPI(sRef, sVal)}, nil
 }
 
 func (nb *settingsBusiness) createValue(
@@ -239,7 +242,7 @@ func (nb *settingsBusiness) createValue(
 	if err := nb.writeValue(ctx, sVal, sRef, value, secret); err != nil {
 		return nil, err
 	}
-	entry := auditEntry(ctx, models.AuditActionCreate, sRef, secret, "", fingerprintOf(sVal))
+	entry := auditEntry(ctx, models.AuditActionCreate, sRef, secret, "", fingerprintOf(sRef, sVal))
 	if err := nb.valRepo.CreateAudited(ctx, sVal, entry); err != nil {
 		return nil, fmt.Errorf("create setting value: %w", err)
 	}
@@ -253,11 +256,11 @@ func (nb *settingsBusiness) updateValue(
 	value string,
 	secret bool,
 ) error {
-	oldFingerprint := fingerprintOf(sVal)
+	oldFingerprint := fingerprintOf(sRef, sVal)
 	if err := nb.writeValue(ctx, sVal, sRef, value, secret); err != nil {
 		return err
 	}
-	entry := auditEntry(ctx, models.AuditActionUpdate, sRef, secret, oldFingerprint, fingerprintOf(sVal))
+	entry := auditEntry(ctx, models.AuditActionUpdate, sRef, secret, oldFingerprint, fingerprintOf(sRef, sVal))
 	if err := nb.valRepo.UpdateAudited(ctx, sVal, entry); err != nil {
 		if errors.Is(err, repository.ErrSettingValVersionConflict) {
 			return connect.NewError(connect.CodeAborted,
@@ -306,7 +309,7 @@ func (nb *settingsBusiness) Delete(
 		return nil, err
 	}
 
-	secret := sVal != nil && sVal.Secret
+	secret := isSecret(sRef, sVal)
 	if secret || isProtected(req.GetKey(), sRef) {
 		if err = nb.requireRestrictedWrite(ctx); err != nil {
 			return nil, err
@@ -318,9 +321,9 @@ func (nb *settingsBusiness) Delete(
 
 	response := &settingsv1.SettingObject{Id: "", Key: sRef.ToAPI()}
 	if sVal != nil {
-		response = sVal.ToAPI(sRef)
+		response = toAPI(sRef, sVal)
 	}
-	entry := auditEntry(ctx, models.AuditActionDelete, sRef, secret, fingerprintOf(sVal), "")
+	entry := auditEntry(ctx, models.AuditActionDelete, sRef, secret, fingerprintOf(sRef, sVal), "")
 	if err = nb.valRepo.DeleteAudited(ctx, sVal, sRef, entry); err != nil {
 		return nil, fmt.Errorf("delete setting: %w", err)
 	}
@@ -354,14 +357,14 @@ func (nb *settingsBusiness) ResolveSecret(
 		return nil, connect.NewError(connect.CodeInternal, "secret setting could not be decrypted")
 	}
 
-	if sVal.Secret {
+	if isSecret(sRef, sVal) {
 		entry := auditEntry(ctx, models.AuditActionSecretRead, sRef, true, sVal.Fingerprint, sVal.Fingerprint)
 		if err = nb.auditRepo.Create(ctx, entry); err != nil {
 			return nil, fmt.Errorf("write setting audit: %w", err)
 		}
 	}
 
-	resolved := sVal.ToAPI(sRef)
+	resolved := toAPI(sRef, sVal)
 	resolved.Value = value
 	return &settingsv1.ResolveSecretResponse{Data: resolved}, nil
 }
@@ -394,16 +397,16 @@ func (nb *settingsBusiness) List(
 
 	// Secret settings are listed (metadata and fingerprint only) to holders
 	// of setting_secret_manage, and left out for everyone else.
-	showSecrets, err := nb.mayListSecrets(ctx, sValList)
+	showSecrets, err := nb.mayListSecrets(ctx, sRefMap, sValList)
 	if err != nil {
 		return nil, err
 	}
 	for _, val := range sValList {
 		sRef, ok := sRefMap[val.Ref]
-		if !ok || (val.Secret && !showSecrets) {
+		if !ok || (isSecret(sRef, val) && !showSecrets) {
 			continue
 		}
-		results = append(results, val.ToAPI(sRef))
+		results = append(results, toAPI(sRef, val))
 	}
 
 	return results, nil
@@ -411,10 +414,16 @@ func (nb *settingsBusiness) List(
 
 // mayListSecrets reports whether the caller may see the secret settings
 // among vals; the permission is only checked when there is one.
-func (nb *settingsBusiness) mayListSecrets(ctx context.Context, vals []*models.SettingVal) (bool, error) {
+func (nb *settingsBusiness) mayListSecrets(
+	ctx context.Context,
+	refs map[string]*models.SettingRef,
+	vals []*models.SettingVal,
+) (bool, error) {
 	hasSecret := false
 	for _, val := range vals {
-		hasSecret = hasSecret || val.Secret
+		if ref, ok := refs[val.Ref]; ok {
+			hasSecret = hasSecret || isSecret(ref, val)
+		}
 	}
 	if !hasSecret {
 		return false, nil

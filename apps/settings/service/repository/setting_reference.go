@@ -33,9 +33,10 @@ type ReferenceRepository interface {
 	// GetExact finds the setting whose key equals every given field, empty
 	// ones included, with no wildcard or fallback.
 	GetExact(ctx context.Context, module, name, object, objectID, language string) (*models.SettingRef, error)
-	// ListByObject returns every setting under one module, object and
-	// object id, whatever its name and language.
-	ListByObject(ctx context.Context, module, object, objectID string) ([]*models.SettingRef, error)
+	// ListByModuleAndObject returns every setting under module and, unless
+	// it is empty, object, whatever its other fields. Letter case and
+	// surrounding spaces are ignored.
+	ListByModuleAndObject(ctx context.Context, module, object string) ([]*models.SettingRef, error)
 	SearchRef(
 		ctx context.Context,
 		module string,
@@ -140,16 +141,16 @@ func (repo *referenceRepository) SearchRef(
 	return settingRefs, nil
 }
 
-func (repo *referenceRepository) ListByObject(
+func (repo *referenceRepository) ListByModuleAndObject(
 	ctx context.Context,
-	module, object, objectID string,
+	module, object string,
 ) ([]*models.SettingRef, error) {
+	query := repo.Pool().DB(ctx, false).Where("LOWER(TRIM(module)) = LOWER(?)", module)
+	if object != "" {
+		query = query.Where("LOWER(TRIM(object)) = LOWER(?)", object)
+	}
 	var refs []*models.SettingRef
-	err := repo.Pool().DB(ctx, false).
-		Where("module = ? AND object = ? AND object_id = ?", module, object, objectID).
-		Order("id").
-		Find(&refs).Error
-	if err != nil {
+	if err := query.Order("id").Find(&refs).Error; err != nil {
 		return nil, err
 	}
 	return refs, nil

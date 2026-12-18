@@ -16,37 +16,6 @@ import (
 // plaintext credentials.
 const SecretMigrationActor = "service_setting:setup:secret_migration"
 
-// CredentialKey is where an integration reads its connection credentials:
-// every setting under Module, Object and ObjectID holds one connection's
-// credential map (the setting name is the connection, e.g.
-// "tenant:<tid>/partition:<pid>").
-type CredentialKey struct {
-	Module   string
-	Object   string
-	ObjectID string
-}
-
-// KnownCredentialKeys are the settings the integrations read credentials
-// from, with each integration's default SETTINGS_INTEGRATION_NAME (module and
-// object) and SETTINGS_INTEGRATION_ID (object id) as deployed:
-// service-payment apps/integrations/*/config and service-notification
-// apps/integrations/*/config plus the WhatsApp release values.
-func KnownCredentialKeys() []CredentialKey {
-	return []CredentialKey{
-		{Module: "Fincra", Object: "Fincra", ObjectID: "Default"},
-		{Module: "Pawapay", Object: "Pawapay", ObjectID: "Default"},
-		{Module: "Paysafe", Object: "Paysafe", ObjectID: "Default"},
-		{Module: "Yellowcard", Object: "Yellowcard", ObjectID: "Default"},
-		{Module: "polar", Object: "polar", ObjectID: "polar"},
-		{Module: "Airtel", Object: "Airtel", ObjectID: "Default"},
-		{Module: "Mpesa", Object: "Mpesa", ObjectID: "Default"},
-		{Module: "MtnMomo", Object: "MtnMomo", ObjectID: "Default"},
-		{Module: "Jenga", Object: "Jenga", ObjectID: "Default"},
-		{Module: "WhatsApp", Object: "WhatsApp", ObjectID: "notification.whatsapp"},
-		{Module: "Africastalking", Object: "Africastalking", ObjectID: "Default"},
-	}
-}
-
 // SecretMigrationResult counts what one run did.
 type SecretMigrationResult struct {
 	Sealed        int
@@ -55,23 +24,24 @@ type SecretMigrationResult struct {
 
 // SecretMigrator is the setup step that makes stored secrets safe: it
 // rewraps tenant data keys still under a previous KEK, then seals every
-// plaintext value under a known credential key in place, with an audit row
+// plaintext value under a sensitive key in place, with an audit row
 // for each. Both parts are idempotent: a re-run finds nothing left to do.
 type SecretMigrator struct {
 	refRepo repository.ReferenceRepository
 	valRepo repository.SettingValRepository
 	box     *secrets.Box
-	keys    []CredentialKey
+	matches []SettingMatch
 }
 
-// NewSecretMigrator returns the setup step over keys.
+// NewSecretMigrator returns the setup step over the settings matches select
+// (SensitiveSettings).
 func NewSecretMigrator(
 	refRepo repository.ReferenceRepository,
 	valRepo repository.SettingValRepository,
 	box *secrets.Box,
-	keys []CredentialKey,
+	matches []SettingMatch,
 ) *SecretMigrator {
-	return &SecretMigrator{refRepo: refRepo, valRepo: valRepo, box: box, keys: keys}
+	return &SecretMigrator{refRepo: refRepo, valRepo: valRepo, box: box, matches: matches}
 }
 
 const rewrapBatch = 100
@@ -84,19 +54,15 @@ func (m *SecretMigrator) Run(ctx context.Context) (SecretMigrationResult, error)
 	log := util.Log(ctx).WithField("step", "secrets")
 	result := SecretMigrationResult{}
 
-	for _, key := range m.keys {
-		refs, listErr := m.refRepo.ListByObject(ctx, key.Module, key.Object, key.ObjectID)
+	for _, match := range m.matches {
+		refs, listErr := m.refRepo.ListByModuleAndObject(ctx, match.Module, match.Object)
 		if listErr != nil {
-			return result, fmt.Errorf("list %s credential settings: %w", key.Module, listErr)
+			return result, fmt.Errorf("list %s credential settings: %w", match.Module, listErr)
 		}
 		sealed, sealErr := m.sealRefs(ctx, refs)
 		result.Sealed += sealed
 		if sealErr != nil {
 			return result, sealErr
-		}
-		if sealed > 0 {
-			log.WithField("module", key.Module).WithField("sealed", sealed).
-				Info("sealed plaintext credential settings")
 		}
 	}
 
@@ -162,6 +128,10 @@ func (m *SecretMigrator) sealRefs(ctx context.Context, refs []*models.SettingRef
 		// Not updated: another run sealed or changed it first.
 		if ok {
 			sealed++
+			util.Log(ctx).WithFields(map[string]any{
+				"step": "secrets", "module": ref.Module, "object": ref.Object, "object_id": ref.ObjectID,
+				"name": ref.Name, "language": ref.Language, "partition_id": val.PartitionID,
+			}).Info("sealed a plaintext credential setting")
 		}
 	}
 	return sealed, nil
