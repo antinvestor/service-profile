@@ -173,6 +173,45 @@ func (s *ProtectedSettingsSuite) TestSensitive_PlainRowsReadAsSecrets() {
 	})
 }
 
+// TestSensitive_MemberCannotSupplyACredential: an integration is only ever
+// handed a credential an owner or admin stored. A member can neither fill a
+// key that is not set yet nor add a row beside the one that is, under another
+// language.
+func (s *ProtectedSettingsSuite) TestSensitive_MemberCannotSupplyACredential() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		p := s.api(t, dep)
+		ctx := t.Context()
+		admin := p.person(ctx, authz.RoleAdmin, time.Second)
+		member := p.person(ctx, authz.RoleMember, time.Second)
+		reader := p.secretReader(ctx)
+		key := &settingsv1.Setting{Name: "tenant:t1", Object: "Paysafe", ObjectId: "Default", Module: "Paysafe"}
+		otherLanguage := &settingsv1.Setting{
+			Name: "tenant:t1", Object: "Paysafe", ObjectId: "Default", Module: "Paysafe", Lang: "fr",
+		}
+
+		t.Run("a key that is not set yet", func(t *testing.T) {
+			_, err := member.Set(t.Context(), &settingsv1.SetRequest{Key: key, Value: "from a member"})
+			requireError(t, err, connect.CodePermissionDenied, "")
+			_, err = reader.ResolveSecret(t.Context(), &settingsv1.ResolveSecretRequest{Key: key})
+			requireError(t, err, connect.CodeNotFound, "")
+		})
+
+		t.Run("a second row under another language", func(t *testing.T) {
+			_, err := admin.Set(t.Context(), &settingsv1.SetRequest{Key: key, Value: credential})
+			require.NoError(t, err)
+			_, err = member.Set(t.Context(), &settingsv1.SetRequest{Key: otherLanguage, Value: "from a member"})
+			requireError(t, err, connect.CodePermissionDenied, "")
+
+			_, err = reader.ResolveSecret(t.Context(), &settingsv1.ResolveSecretRequest{Key: otherLanguage})
+			requireError(t, err, connect.CodeNotFound, "")
+			resolved, err := reader.ResolveSecret(t.Context(), &settingsv1.ResolveSecretRequest{Key: key})
+			require.NoError(t, err)
+			require.JSONEq(t, credential, resolved.GetData().GetValue())
+			require.Len(t, list(t.Context(), t, admin, key), 1, "no second row")
+		})
+	})
+}
+
 // The channel settings that are not credentials stay ordinary.
 func (s *ProtectedSettingsSuite) TestSensitive_OtherChannelSettingsStayPlain() {
 	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
