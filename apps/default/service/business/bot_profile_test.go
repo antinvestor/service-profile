@@ -2,8 +2,11 @@ package business_test
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
@@ -11,10 +14,13 @@ import (
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/frametests/definition"
+	"github.com/pitabwire/frame/v3/tenancy"
 	"github.com/pitabwire/util"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/antinvestor/service-profile/apps/default/service/business"
+	"github.com/antinvestor/service-profile/apps/default/service/models"
 	"github.com/antinvestor/service-profile/apps/default/service/repository"
 	"github.com/antinvestor/service-profile/apps/default/tests"
 )
@@ -49,15 +55,8 @@ func (pts *ProfileTestSuite) Test_EnsureBotProfile_CreatesMissingProfileOnce() {
 		require.NoError(t, err)
 		require.Equal(t, profilev1.ProfileType_BOT, stored.GetType())
 
-		facts, err := tests.StagedFacts(ctx, svc, business.FactProfileCreated)
-		require.NoError(t, err)
-		count := 0
-		for _, fact := range facts {
-			if fact.AggregateID == id {
-				count++
-			}
-		}
-		require.Equal(t, 1, count, "exactly one profile.created fact is staged")
+		require.Equal(t, 1, stagedProfileCreatedFacts(ctx, t, svc, id),
+			"exactly one profile.created fact is staged")
 	})
 }
 
@@ -189,6 +188,8 @@ func (pts *ProfileTestSuite) Test_EnsureBotProfile_ConcurrentCallsCreateOneProfi
 		for _, got := range ids {
 			require.Equal(t, id, got)
 		}
+		require.Equal(t, 1, stagedProfileCreatedFacts(ctx, t, svc, id),
+			"exactly one profile.created fact is staged for the id")
 	})
 }
 
@@ -231,6 +232,143 @@ func (pts *ProfileTestSuite) Test_EnsureBotProfile_HonoursCancellation() {
 		_, err = pb.GetByID(ctx, id)
 		require.Error(t, err, "a cancelled call creates nothing")
 	})
+}
+
+// seededBotProfileID is a bot profile created by the SQL migration
+// 20261214_service_account_bot_profiles.sql (finance).
+const seededBotProfileID = "db5itnspf2tft2pp30fg"
+
+// An ensured bot is stored, and seen by every reader, the way a seeded bot
+// is: no tenant, partition or access whoever asked for it, so lookups by id
+// find it and tenant-scoped queries never list it.
+func (pts *ProfileTestSuite) Test_EnsureBotProfile_StoresNoTenancyLikeSeededBots() {
+	t := pts.T()
+
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		callerID := util.IDString()
+		ctx = pts.WithAuthClaims(ctx, util.IDString(), util.IDString(), callerID)
+		pb, _ := pts.getProfileBusiness(ctx, svc)
+		id := util.IDString()
+
+		_, wasCreated, err := pb.EnsureBotProfile(ctx, id, "service-tenancy-ensured", "service-tenancy-ensured")
+		require.NoError(t, err)
+		require.True(t, wasCreated)
+
+		type tenancyRow struct {
+			ID          string
+			TenantID    sql.NullString
+			PartitionID sql.NullString
+			AccessID    sql.NullString
+			CreatedBy   sql.NullString
+		}
+		dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+		var rows []tenancyRow
+		require.NoError(t, dbPool.DB(tenancy.WithSkipEnforcement(ctx), true).
+			Raw("SELECT id, tenant_id, partition_id, access_id, created_by FROM profiles WHERE id IN ?",
+				[]string{id, seededBotProfileID}).
+			Scan(&rows).Error)
+		require.Len(t, rows, 2, "the ensured bot and the seeded bot are stored")
+
+		for _, row := range rows {
+			require.False(t, row.TenantID.Valid, "%s has no tenant", row.ID)
+			require.False(t, row.PartitionID.Valid, "%s has no partition", row.ID)
+			require.False(t, row.AccessID.Valid, "%s has no access", row.ID)
+			if row.ID == id {
+				require.Equal(t, callerID, row.CreatedBy.String, "the row records who ensured it")
+			}
+		}
+
+		for _, botID := range []string{id, seededBotProfileID} {
+			stored, getErr := pb.GetByID(ctx, botID)
+			require.NoError(t, getErr, "a lookup by id finds %s", botID)
+			require.Equal(t, profilev1.ProfileType_BOT, stored.GetType())
+
+			var visible int64
+			require.NoError(t, dbPool.DB(ctx, true).Model(&models.Profile{}).
+				Where("id = ?", botID).Count(&visible).Error)
+			require.Zero(t, visible, "a query scoped to the caller's tenancy does not list %s", botID)
+		}
+	})
+}
+
+// failingReread wraps the profile repository: the first GetByID reports no
+// row, so EnsureBotProfile tries to create a profile that already exists,
+// and the re-read after the conflict fails with rereadErr.
+type failingReread struct {
+	repository.ProfileRepository
+
+	reads     atomic.Int32
+	rereadErr error
+}
+
+func (r *failingReread) GetByID(_ context.Context, _ string) (*models.Profile, error) {
+	if r.reads.Add(1) == 1 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return nil, r.rereadErr
+}
+
+// After a primary-key conflict only a missing row means the id is
+// unavailable; any other re-read failure keeps its own, retryable, code.
+func (pts *ProfileTestSuite) Test_EnsureBotProfile_ConflictRereadFailureKeepsItsCode() {
+	t := pts.T()
+
+	testcases := []struct {
+		name      string
+		rereadErr error
+		wantCode  connect.Code
+	}{
+		{name: "profile deleted", rereadErr: gorm.ErrRecordNotFound, wantCode: connect.CodeAlreadyExists},
+		{
+			name:      "connection lost",
+			rereadErr: errors.New("read tcp 10.0.0.1:5432: connection reset by peer"),
+			wantCode:  connect.CodeUnavailable,
+		},
+		{name: "context cancelled", rereadErr: context.Canceled, wantCode: connect.CodeInternal},
+	}
+
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		accountBiz := tests.NewAccountBusiness(ctx, svc, tests.NewTestDeriver(t), 0, tests.AsService)
+		pb, _ := pts.getProfileBusiness(ctx, svc)
+
+		for _, tt := range testcases {
+			t.Run(tt.name, func(t *testing.T) {
+				id := util.IDString()
+				_, wasCreated, err := pb.EnsureBotProfile(ctx, id, "reread", "reread")
+				require.NoError(t, err)
+				require.True(t, wasCreated)
+
+				repo := &failingReread{rereadErr: tt.rereadErr}
+				flaky, _ := pts.getProfileBusinessOver(ctx, svc, accountBiz,
+					func(inner repository.ProfileRepository) repository.ProfileRepository {
+						repo.ProfileRepository = inner
+						return repo
+					})
+
+				_, wasCreated, err = flaky.EnsureBotProfile(ctx, id, "reread", "reread")
+				require.Error(t, err)
+				require.False(t, wasCreated)
+				require.Equal(t, int32(2), repo.reads.Load(), "the profile is re-read after the conflict")
+				require.Equal(t, tt.wantCode, connect.CodeOf(err))
+				require.ErrorIs(t, err, tt.rereadErr, "the re-read failure is the cause")
+			})
+		}
+	})
+}
+
+func stagedProfileCreatedFacts(ctx context.Context, t *testing.T, svc *frame.Service, id string) int {
+	t.Helper()
+	facts, err := tests.StagedFacts(ctx, svc, business.FactProfileCreated)
+	require.NoError(t, err)
+	count := 0
+	for _, fact := range facts {
+		if fact.AggregateID == id {
+			count++
+		}
+	}
+	return count
 }
 
 func newProfileRepo(ctx context.Context, svc *frame.Service) repository.ProfileRepository {

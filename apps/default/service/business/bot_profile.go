@@ -83,8 +83,12 @@ func (pb *profileBusiness) EnsureBotProfile(
 	}
 	profile.ID = id
 
-	createErr := pb.createWithHandle(ctx, profile, nil, func(created *models.Profile) []*outbox.Event {
-		return []*outbox.Event{ProfileCreatedFact(ctx, created)}
+	// The bot belongs to no tenant, like the bots SQL migrations seed, rather
+	// than to the tenancy of whoever asked for it.
+	createErr := pb.insertWithHandle(ctx, profile, func() error {
+		return pb.profileRepo.CreatePlatformProfile(ctx, profile, func(created *models.Profile) []*outbox.Event {
+			return []*outbox.Event{ProfileCreatedFact(ctx, created)}
+		})
 	})
 	if createErr != nil {
 		if !isProfilePrimaryKeyConflict(createErr) {
@@ -93,9 +97,14 @@ func (pb *profileBusiness) EnsureBotProfile(
 		// Another call created the profile first, or a deleted profile
 		// still holds the id.
 		winner, getErr := pb.profileRepo.GetByID(ctx, id)
-		if getErr != nil {
+		if data.ErrorIsNoRows(getErr) {
 			return nil, false, connect.NewError(connect.CodeAlreadyExists, ErrBotProfileIDUnavailable.Error()).
 				WithCause(errors.Join(createErr, getErr))
+		}
+		if getErr != nil {
+			// The conflict is left out: its message would read as a
+			// duplicate and hide a retryable failure behind AlreadyExists.
+			return nil, false, data.ErrorConvertToAPI(fmt.Errorf("get bot profile %s after conflict: %w", id, getErr))
 		}
 		obj, botErr := pb.existingBotProfile(ctx, winner)
 		return obj, false, botErr
