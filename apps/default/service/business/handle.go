@@ -119,6 +119,19 @@ func (pb *profileBusiness) createWithHandle(
 	account *models.ProfileAccount,
 	facts func(*models.Profile) []*outbox.Event,
 ) error {
+	return pb.insertWithHandle(ctx, p, func() error {
+		return pb.profileRepo.CreateWithAccount(ctx, p, account, facts)
+	})
+}
+
+// insertWithHandle gives p the first free handle candidate and runs insert,
+// which writes p; a candidate another request claimed in between fails on
+// the unique index and the next one is tried.
+func (pb *profileBusiness) insertWithHandle(
+	ctx context.Context,
+	p *models.Profile,
+	insert func() error,
+) error {
 	p.GenID(ctx)
 
 	var lastErr error
@@ -132,7 +145,7 @@ func (pb *profileBusiness) createWithHandle(
 		}
 
 		p.Handle = handle
-		err = pb.profileRepo.CreateWithAccount(ctx, p, account, facts)
+		err = insert()
 		if !isHandleConflict(err) {
 			return err
 		}
