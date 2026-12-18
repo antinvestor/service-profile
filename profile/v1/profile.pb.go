@@ -2120,6 +2120,117 @@ func (x *CheckVerificationResponse) GetSuccess() bool {
 	return false
 }
 
+// ReclaimContactRequest names the contact and the checked verification that
+// proves the caller's person controls it.
+type ReclaimContactRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The contact to reclaim.
+	ContactId string `protobuf:"bytes,1,opt,name=contact_id,json=contactId,proto3" json:"contact_id,omitempty"`
+	// A verification of that contact, issued by the calling service and
+	// checked successfully moments ago. Each verification reclaims once.
+	VerificationId string `protobuf:"bytes,2,opt,name=verification_id,json=verificationId,proto3" json:"verification_id,omitempty"`
+	// Properties for the new profile (for example src).
+	Properties    *structpb.Struct `protobuf:"bytes,3,opt,name=properties,proto3" json:"properties,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReclaimContactRequest) Reset() {
+	*x = ReclaimContactRequest{}
+	mi := &file_profile_v1_profile_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReclaimContactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReclaimContactRequest) ProtoMessage() {}
+
+func (x *ReclaimContactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_profile_v1_profile_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReclaimContactRequest.ProtoReflect.Descriptor instead.
+func (*ReclaimContactRequest) Descriptor() ([]byte, []int) {
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ReclaimContactRequest) GetContactId() string {
+	if x != nil {
+		return x.ContactId
+	}
+	return ""
+}
+
+func (x *ReclaimContactRequest) GetVerificationId() string {
+	if x != nil {
+		return x.VerificationId
+	}
+	return ""
+}
+
+func (x *ReclaimContactRequest) GetProperties() *structpb.Struct {
+	if x != nil {
+		return x.Properties
+	}
+	return nil
+}
+
+// ReclaimContactResponse is the profile the contact now belongs to.
+type ReclaimContactResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          *ProfileObject         `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReclaimContactResponse) Reset() {
+	*x = ReclaimContactResponse{}
+	mi := &file_profile_v1_profile_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReclaimContactResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReclaimContactResponse) ProtoMessage() {}
+
+func (x *ReclaimContactResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_profile_v1_profile_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReclaimContactResponse.ProtoReflect.Descriptor instead.
+func (*ReclaimContactResponse) Descriptor() ([]byte, []int) {
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *ReclaimContactResponse) GetData() *ProfileObject {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 // The request message containing the information necessary to remove a contact
 type RemoveContactRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -2130,7 +2241,7 @@ type RemoveContactRequest struct {
 
 func (x *RemoveContactRequest) Reset() {
 	*x = RemoveContactRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[30]
+	mi := &file_profile_v1_profile_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2142,7 +2253,7 @@ func (x *RemoveContactRequest) String() string {
 func (*RemoveContactRequest) ProtoMessage() {}
 
 func (x *RemoveContactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[30]
+	mi := &file_profile_v1_profile_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2155,7 +2266,7 @@ func (x *RemoveContactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveContactRequest.ProtoReflect.Descriptor instead.
 func (*RemoveContactRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{30}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *RemoveContactRequest) GetId() string {
@@ -2174,7 +2285,7 @@ type RemoveContactResponse struct {
 
 func (x *RemoveContactResponse) Reset() {
 	*x = RemoveContactResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[31]
+	mi := &file_profile_v1_profile_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2186,7 +2297,7 @@ func (x *RemoveContactResponse) String() string {
 func (*RemoveContactResponse) ProtoMessage() {}
 
 func (x *RemoveContactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[31]
+	mi := &file_profile_v1_profile_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2199,7 +2310,7 @@ func (x *RemoveContactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveContactResponse.ProtoReflect.Descriptor instead.
 func (*RemoveContactResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{31}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RemoveContactResponse) GetData() *ProfileObject {
@@ -2226,7 +2337,7 @@ type SearchRosterRequest struct {
 
 func (x *SearchRosterRequest) Reset() {
 	*x = SearchRosterRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[32]
+	mi := &file_profile_v1_profile_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2238,7 +2349,7 @@ func (x *SearchRosterRequest) String() string {
 func (*SearchRosterRequest) ProtoMessage() {}
 
 func (x *SearchRosterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[32]
+	mi := &file_profile_v1_profile_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2251,7 +2362,7 @@ func (x *SearchRosterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchRosterRequest.ProtoReflect.Descriptor instead.
 func (*SearchRosterRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{32}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *SearchRosterRequest) GetQuery() string {
@@ -2326,7 +2437,7 @@ type SearchRosterResponse struct {
 
 func (x *SearchRosterResponse) Reset() {
 	*x = SearchRosterResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[33]
+	mi := &file_profile_v1_profile_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2338,7 +2449,7 @@ func (x *SearchRosterResponse) String() string {
 func (*SearchRosterResponse) ProtoMessage() {}
 
 func (x *SearchRosterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[33]
+	mi := &file_profile_v1_profile_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2351,7 +2462,7 @@ func (x *SearchRosterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchRosterResponse.ProtoReflect.Descriptor instead.
 func (*SearchRosterResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{33}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *SearchRosterResponse) GetData() []*RosterObject {
@@ -2371,7 +2482,7 @@ type RawContact struct {
 
 func (x *RawContact) Reset() {
 	*x = RawContact{}
-	mi := &file_profile_v1_profile_proto_msgTypes[34]
+	mi := &file_profile_v1_profile_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2383,7 +2494,7 @@ func (x *RawContact) String() string {
 func (*RawContact) ProtoMessage() {}
 
 func (x *RawContact) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[34]
+	mi := &file_profile_v1_profile_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2396,7 +2507,7 @@ func (x *RawContact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RawContact.ProtoReflect.Descriptor instead.
 func (*RawContact) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{34}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *RawContact) GetContact() string {
@@ -2423,7 +2534,7 @@ type AddRosterRequest struct {
 
 func (x *AddRosterRequest) Reset() {
 	*x = AddRosterRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[35]
+	mi := &file_profile_v1_profile_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2435,7 +2546,7 @@ func (x *AddRosterRequest) String() string {
 func (*AddRosterRequest) ProtoMessage() {}
 
 func (x *AddRosterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[35]
+	mi := &file_profile_v1_profile_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2448,7 +2559,7 @@ func (x *AddRosterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRosterRequest.ProtoReflect.Descriptor instead.
 func (*AddRosterRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{35}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *AddRosterRequest) GetData() []*RawContact {
@@ -2474,7 +2585,7 @@ type AddRosterResponse struct {
 
 func (x *AddRosterResponse) Reset() {
 	*x = AddRosterResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[36]
+	mi := &file_profile_v1_profile_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2486,7 +2597,7 @@ func (x *AddRosterResponse) String() string {
 func (*AddRosterResponse) ProtoMessage() {}
 
 func (x *AddRosterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[36]
+	mi := &file_profile_v1_profile_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2499,7 +2610,7 @@ func (x *AddRosterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRosterResponse.ProtoReflect.Descriptor instead.
 func (*AddRosterResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{36}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *AddRosterResponse) GetData() []*RosterObject {
@@ -2519,7 +2630,7 @@ type RemoveRosterRequest struct {
 
 func (x *RemoveRosterRequest) Reset() {
 	*x = RemoveRosterRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[37]
+	mi := &file_profile_v1_profile_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2531,7 +2642,7 @@ func (x *RemoveRosterRequest) String() string {
 func (*RemoveRosterRequest) ProtoMessage() {}
 
 func (x *RemoveRosterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[37]
+	mi := &file_profile_v1_profile_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2544,7 +2655,7 @@ func (x *RemoveRosterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRosterRequest.ProtoReflect.Descriptor instead.
 func (*RemoveRosterRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{37}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *RemoveRosterRequest) GetId() string {
@@ -2570,7 +2681,7 @@ type RemoveRosterResponse struct {
 
 func (x *RemoveRosterResponse) Reset() {
 	*x = RemoveRosterResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[38]
+	mi := &file_profile_v1_profile_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2582,7 +2693,7 @@ func (x *RemoveRosterResponse) String() string {
 func (*RemoveRosterResponse) ProtoMessage() {}
 
 func (x *RemoveRosterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[38]
+	mi := &file_profile_v1_profile_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2595,7 +2706,7 @@ func (x *RemoveRosterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveRosterResponse.ProtoReflect.Descriptor instead.
 func (*RemoveRosterResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{38}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *RemoveRosterResponse) GetRoster() *RosterObject {
@@ -2616,7 +2727,7 @@ type AddAddressRequest struct {
 
 func (x *AddAddressRequest) Reset() {
 	*x = AddAddressRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[39]
+	mi := &file_profile_v1_profile_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2628,7 +2739,7 @@ func (x *AddAddressRequest) String() string {
 func (*AddAddressRequest) ProtoMessage() {}
 
 func (x *AddAddressRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[39]
+	mi := &file_profile_v1_profile_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2641,7 +2752,7 @@ func (x *AddAddressRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddAddressRequest.ProtoReflect.Descriptor instead.
 func (*AddAddressRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{39}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *AddAddressRequest) GetId() string {
@@ -2667,7 +2778,7 @@ type AddAddressResponse struct {
 
 func (x *AddAddressResponse) Reset() {
 	*x = AddAddressResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[40]
+	mi := &file_profile_v1_profile_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2679,7 +2790,7 @@ func (x *AddAddressResponse) String() string {
 func (*AddAddressResponse) ProtoMessage() {}
 
 func (x *AddAddressResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[40]
+	mi := &file_profile_v1_profile_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2692,7 +2803,7 @@ func (x *AddAddressResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddAddressResponse.ProtoReflect.Descriptor instead.
 func (*AddAddressResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{40}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *AddAddressResponse) GetData() *ProfileObject {
@@ -2712,7 +2823,7 @@ type GetByContactRequest struct {
 
 func (x *GetByContactRequest) Reset() {
 	*x = GetByContactRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[41]
+	mi := &file_profile_v1_profile_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2724,7 +2835,7 @@ func (x *GetByContactRequest) String() string {
 func (*GetByContactRequest) ProtoMessage() {}
 
 func (x *GetByContactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[41]
+	mi := &file_profile_v1_profile_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2737,7 +2848,7 @@ func (x *GetByContactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetByContactRequest.ProtoReflect.Descriptor instead.
 func (*GetByContactRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{41}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *GetByContactRequest) GetContact() string {
@@ -2756,7 +2867,7 @@ type GetByContactResponse struct {
 
 func (x *GetByContactResponse) Reset() {
 	*x = GetByContactResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[42]
+	mi := &file_profile_v1_profile_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2768,7 +2879,7 @@ func (x *GetByContactResponse) String() string {
 func (*GetByContactResponse) ProtoMessage() {}
 
 func (x *GetByContactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[42]
+	mi := &file_profile_v1_profile_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2781,7 +2892,7 @@ func (x *GetByContactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetByContactResponse.ProtoReflect.Descriptor instead.
 func (*GetByContactResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{42}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *GetByContactResponse) GetData() *ProfileObject {
@@ -2801,7 +2912,7 @@ type GetByHandleRequest struct {
 
 func (x *GetByHandleRequest) Reset() {
 	*x = GetByHandleRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[43]
+	mi := &file_profile_v1_profile_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2813,7 +2924,7 @@ func (x *GetByHandleRequest) String() string {
 func (*GetByHandleRequest) ProtoMessage() {}
 
 func (x *GetByHandleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[43]
+	mi := &file_profile_v1_profile_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2826,7 +2937,7 @@ func (x *GetByHandleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetByHandleRequest.ProtoReflect.Descriptor instead.
 func (*GetByHandleRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{43}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *GetByHandleRequest) GetHandle() string {
@@ -2845,7 +2956,7 @@ type GetByHandleResponse struct {
 
 func (x *GetByHandleResponse) Reset() {
 	*x = GetByHandleResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[44]
+	mi := &file_profile_v1_profile_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2857,7 +2968,7 @@ func (x *GetByHandleResponse) String() string {
 func (*GetByHandleResponse) ProtoMessage() {}
 
 func (x *GetByHandleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[44]
+	mi := &file_profile_v1_profile_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2870,7 +2981,7 @@ func (x *GetByHandleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetByHandleResponse.ProtoReflect.Descriptor instead.
 func (*GetByHandleResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{44}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *GetByHandleResponse) GetData() *ProfileObject {
@@ -2890,7 +3001,7 @@ type GetByIDAndPartitionRequest struct {
 
 func (x *GetByIDAndPartitionRequest) Reset() {
 	*x = GetByIDAndPartitionRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[45]
+	mi := &file_profile_v1_profile_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2902,7 +3013,7 @@ func (x *GetByIDAndPartitionRequest) String() string {
 func (*GetByIDAndPartitionRequest) ProtoMessage() {}
 
 func (x *GetByIDAndPartitionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[45]
+	mi := &file_profile_v1_profile_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2915,7 +3026,7 @@ func (x *GetByIDAndPartitionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetByIDAndPartitionRequest.ProtoReflect.Descriptor instead.
 func (*GetByIDAndPartitionRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{45}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *GetByIDAndPartitionRequest) GetId() string {
@@ -2941,7 +3052,7 @@ type GetByIDAndPartitionResponse struct {
 
 func (x *GetByIDAndPartitionResponse) Reset() {
 	*x = GetByIDAndPartitionResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[46]
+	mi := &file_profile_v1_profile_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2953,7 +3064,7 @@ func (x *GetByIDAndPartitionResponse) String() string {
 func (*GetByIDAndPartitionResponse) ProtoMessage() {}
 
 func (x *GetByIDAndPartitionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[46]
+	mi := &file_profile_v1_profile_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2966,7 +3077,7 @@ func (x *GetByIDAndPartitionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetByIDAndPartitionResponse.ProtoReflect.Descriptor instead.
 func (*GetByIDAndPartitionResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{46}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *GetByIDAndPartitionResponse) GetData() *ProfileObject {
@@ -2986,7 +3097,7 @@ type PropertyHistoryRequest struct {
 
 func (x *PropertyHistoryRequest) Reset() {
 	*x = PropertyHistoryRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[47]
+	mi := &file_profile_v1_profile_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2998,7 +3109,7 @@ func (x *PropertyHistoryRequest) String() string {
 func (*PropertyHistoryRequest) ProtoMessage() {}
 
 func (x *PropertyHistoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[47]
+	mi := &file_profile_v1_profile_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3011,7 +3122,7 @@ func (x *PropertyHistoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PropertyHistoryRequest.ProtoReflect.Descriptor instead.
 func (*PropertyHistoryRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{47}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *PropertyHistoryRequest) GetId() string {
@@ -3042,7 +3153,7 @@ type PropertyEntryObject struct {
 
 func (x *PropertyEntryObject) Reset() {
 	*x = PropertyEntryObject{}
-	mi := &file_profile_v1_profile_proto_msgTypes[48]
+	mi := &file_profile_v1_profile_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3054,7 +3165,7 @@ func (x *PropertyEntryObject) String() string {
 func (*PropertyEntryObject) ProtoMessage() {}
 
 func (x *PropertyEntryObject) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[48]
+	mi := &file_profile_v1_profile_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3067,7 +3178,7 @@ func (x *PropertyEntryObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PropertyEntryObject.ProtoReflect.Descriptor instead.
 func (*PropertyEntryObject) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{48}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *PropertyEntryObject) GetKey() string {
@@ -3121,7 +3232,7 @@ type PropertyHistoryResponse struct {
 
 func (x *PropertyHistoryResponse) Reset() {
 	*x = PropertyHistoryResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[49]
+	mi := &file_profile_v1_profile_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3133,7 +3244,7 @@ func (x *PropertyHistoryResponse) String() string {
 func (*PropertyHistoryResponse) ProtoMessage() {}
 
 func (x *PropertyHistoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[49]
+	mi := &file_profile_v1_profile_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3146,7 +3257,7 @@ func (x *PropertyHistoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PropertyHistoryResponse.ProtoReflect.Descriptor instead.
 func (*PropertyHistoryResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{49}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *PropertyHistoryResponse) GetEntries() []*PropertyEntryObject {
@@ -3171,7 +3282,7 @@ type ListRelationshipRequest struct {
 
 func (x *ListRelationshipRequest) Reset() {
 	*x = ListRelationshipRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[50]
+	mi := &file_profile_v1_profile_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3183,7 +3294,7 @@ func (x *ListRelationshipRequest) String() string {
 func (*ListRelationshipRequest) ProtoMessage() {}
 
 func (x *ListRelationshipRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[50]
+	mi := &file_profile_v1_profile_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3196,7 +3307,7 @@ func (x *ListRelationshipRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRelationshipRequest.ProtoReflect.Descriptor instead.
 func (*ListRelationshipRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{50}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *ListRelationshipRequest) GetPeerName() string {
@@ -3250,7 +3361,7 @@ type ListRelationshipResponse struct {
 
 func (x *ListRelationshipResponse) Reset() {
 	*x = ListRelationshipResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[51]
+	mi := &file_profile_v1_profile_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3262,7 +3373,7 @@ func (x *ListRelationshipResponse) String() string {
 func (*ListRelationshipResponse) ProtoMessage() {}
 
 func (x *ListRelationshipResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[51]
+	mi := &file_profile_v1_profile_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3275,7 +3386,7 @@ func (x *ListRelationshipResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRelationshipResponse.ProtoReflect.Descriptor instead.
 func (*ListRelationshipResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{51}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ListRelationshipResponse) GetData() []*RelationshipObject {
@@ -3301,7 +3412,7 @@ type AddRelationshipRequest struct {
 
 func (x *AddRelationshipRequest) Reset() {
 	*x = AddRelationshipRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[52]
+	mi := &file_profile_v1_profile_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3313,7 +3424,7 @@ func (x *AddRelationshipRequest) String() string {
 func (*AddRelationshipRequest) ProtoMessage() {}
 
 func (x *AddRelationshipRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[52]
+	mi := &file_profile_v1_profile_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3326,7 +3437,7 @@ func (x *AddRelationshipRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRelationshipRequest.ProtoReflect.Descriptor instead.
 func (*AddRelationshipRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{52}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *AddRelationshipRequest) GetId() string {
@@ -3387,7 +3498,7 @@ type AddRelationshipResponse struct {
 
 func (x *AddRelationshipResponse) Reset() {
 	*x = AddRelationshipResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[53]
+	mi := &file_profile_v1_profile_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3399,7 +3510,7 @@ func (x *AddRelationshipResponse) String() string {
 func (*AddRelationshipResponse) ProtoMessage() {}
 
 func (x *AddRelationshipResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[53]
+	mi := &file_profile_v1_profile_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3412,7 +3523,7 @@ func (x *AddRelationshipResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddRelationshipResponse.ProtoReflect.Descriptor instead.
 func (*AddRelationshipResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{53}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *AddRelationshipResponse) GetData() *RelationshipObject {
@@ -3433,7 +3544,7 @@ type DeleteRelationshipRequest struct {
 
 func (x *DeleteRelationshipRequest) Reset() {
 	*x = DeleteRelationshipRequest{}
-	mi := &file_profile_v1_profile_proto_msgTypes[54]
+	mi := &file_profile_v1_profile_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3445,7 +3556,7 @@ func (x *DeleteRelationshipRequest) String() string {
 func (*DeleteRelationshipRequest) ProtoMessage() {}
 
 func (x *DeleteRelationshipRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[54]
+	mi := &file_profile_v1_profile_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3458,7 +3569,7 @@ func (x *DeleteRelationshipRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRelationshipRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRelationshipRequest) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{54}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *DeleteRelationshipRequest) GetId() string {
@@ -3484,7 +3595,7 @@ type DeleteRelationshipResponse struct {
 
 func (x *DeleteRelationshipResponse) Reset() {
 	*x = DeleteRelationshipResponse{}
-	mi := &file_profile_v1_profile_proto_msgTypes[55]
+	mi := &file_profile_v1_profile_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3496,7 +3607,7 @@ func (x *DeleteRelationshipResponse) String() string {
 func (*DeleteRelationshipResponse) ProtoMessage() {}
 
 func (x *DeleteRelationshipResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_profile_v1_profile_proto_msgTypes[55]
+	mi := &file_profile_v1_profile_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3509,7 +3620,7 @@ func (x *DeleteRelationshipResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRelationshipResponse.ProtoReflect.Descriptor instead.
 func (*DeleteRelationshipResponse) Descriptor() ([]byte, []int) {
-	return file_profile_v1_profile_proto_rawDescGZIP(), []int{55}
+	return file_profile_v1_profile_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *DeleteRelationshipResponse) GetData() *RelationshipObject {
@@ -3668,7 +3779,16 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\x19CheckVerificationResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12%\n" +
 	"\x0echeck_attempts\x18\x02 \x01(\x05R\rcheckAttempts\x12\x18\n" +
-	"\asuccess\x18\x03 \x01(\bR\asuccess\"C\n" +
+	"\asuccess\x18\x03 \x01(\bR\asuccess\"\xd2\x01\n" +
+	"\x15ReclaimContactRequest\x12:\n" +
+	"\n" +
+	"contact_id\x18\x01 \x01(\tB\x1b\xbaH\x18r\x16\x10\x03\x18(2\x10[0-9a-z_-]{3,40}R\tcontactId\x12D\n" +
+	"\x0fverification_id\x18\x02 \x01(\tB\x1b\xbaH\x18r\x16\x10\x03\x18(2\x10[0-9a-z_-]{3,40}R\x0everificationId\x127\n" +
+	"\n" +
+	"properties\x18\x03 \x01(\v2\x17.google.protobuf.StructR\n" +
+	"properties\"G\n" +
+	"\x16ReclaimContactResponse\x12-\n" +
+	"\x04data\x18\x01 \x01(\v2\x19.profile.v1.ProfileObjectR\x04data\"C\n" +
 	"\x14RemoveContactRequest\x12+\n" +
 	"\x02id\x18\x01 \x01(\tB\x1b\xbaH\x18r\x16\x10\x03\x18(2\x10[0-9a-z_-]{3,40}R\x02id\"F\n" +
 	"\x15RemoveContactResponse\x12-\n" +
@@ -3782,7 +3902,7 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\x06MEMBER\x10\x00\x12\x0e\n" +
 	"\n" +
 	"AFFILIATED\x10\x01\x12\x10\n" +
-	"\fBLACK_LISTED\x10\x022\xe09\n" +
+	"\fBLACK_LISTED\x10\x022\xd5:\n" +
 	"\x0eProfileService\x12\xf1\x01\n" +
 	"\aGetById\x12\x1a.profile.v1.GetByIdRequest\x1a\x1b.profile.v1.GetByIdResponse\"\xac\x01\xbaG\x93\x01\n" +
 	"\bProfiles\x12\x11Get profile by ID\x1adRetrieves a complete profile by its unique identifier including contacts, addresses, and properties.*\x0egetProfileById\x82\xb5\x18\x0e\n" +
@@ -3821,6 +3941,9 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\x0econtact_manage\x12\xaa\x02\n" +
 	"\x11CheckVerification\x12$.profile.v1.CheckVerificationRequest\x1a%.profile.v1.CheckVerificationResponse\"\xc7\x01\xbaG\xaf\x01\n" +
 	"\bContacts\x12\x17Check verification code\x1awVerifies a contact by checking the provided verification code. Tracks verification attempts and returns success status.*\x11checkVerification\x82\xb5\x18\x10\n" +
+	"\x0econtact_manage\x12\x90\x03\n" +
+	"\x0eReclaimContact\x12!.profile.v1.ReclaimContactRequest\x1a\".profile.v1.ReclaimContactResponse\"\xb6\x02\xbaG\x9e\x02\n" +
+	"\bContacts\x12\x11Reclaim a contact\x1a\xee\x01Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code: it moves to a new profile for them, or stays where it is when it is that profile's only contact. Platform services only.*\x0ereclaimContact\x82\xb5\x18\x10\n" +
 	"\x0econtact_manage\x12\xf6\x01\n" +
 	"\rRemoveContact\x12 .profile.v1.RemoveContactRequest\x1a!.profile.v1.RemoveContactResponse\"\x9f\x01\xbaG\x87\x01\n" +
 	"\bContacts\x12\x0eRemove contact\x1a\\Removes a contact from a profile. The contact is disassociated but may remain in the system.*\rremoveContact\x82\xb5\x18\x10\n" +
@@ -3856,8 +3979,8 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\fprofile_view\x90\x02\x01\x12\xb2\x02\n" +
 	"\x0fResolveAccounts\x12\".profile.v1.ResolveAccountsRequest\x1a#.profile.v1.ResolveAccountsResponse\"\xd5\x01\xbaG\xb9\x01\n" +
 	"\bAccounts\x12\x16Resolve account owners\x1a\x83\x01Maps up to 500 chain account addresses to the profiles that own them. Service accounts only; addresses no profile owns are omitted.*\x0fresolveAccounts\x82\xb5\x18\x11\n" +
-	"\x0faccount_resolve\x90\x02\x01\x1a\xc0\a\x82\xb5\x18\xbb\a\n" +
-	"\x0fservice_profile\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x12\x0faccount_resolve\x1a\xa3\x01\b\x01\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x1a\xa3\x01\b\x02\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x1a_\b\x03\x12\fprofile_view\x12\x0eprofile_update\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x1a0\b\x04\x12\fprofile_view\x12\vroster_view\x12\x11relationship_view\x1a`\b\x05\x12\fprofile_view\x12\x0eprofile_update\x12\x0econtact_manage\x12\vroster_view\x12\x0eaddress_manage\x12\x11relationship_view\x1a\xb4\x01\b\x06\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x12\x0faccount_resolveB\xad\x06\xbaG\x85\x05\x12\xd9\x04\n" +
+	"\x0faccount_resolve\x90\x02\x01\x1a\xa2\x05\x82\xb5\x18\x9d\x05\n" +
+	"\x0fservice_profile\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x12\x0faccount_resolve\x1ad\b\x01\x12\fprofile_view\x12\x0eprofile_create\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x12\x13relationship_manage\x1ad\b\x02\x12\fprofile_view\x12\x0eprofile_create\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x12\x13relationship_manage\x1a1\b\x03\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x1a\"\b\x04\x12\vroster_view\x12\x11relationship_view\x1a\xb4\x01\b\x06\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x12\x0faccount_resolveB\xad\x06\xbaG\x85\x05\x12\xd9\x04\n" +
 	"\x0fProfile Service\x12\x98\x03The Profile Service manages user and entity profiles including persons, institutions, and bots. It provides comprehensive profile management with contact verification (email, phone), roster management for user contact lists, relationship tracking between profiles, and address management with geocoding support. The service supports profile merging, communication preferences, and hierarchical relationships.\"X\n" +
 	"\x10Ant Investor Ltd\x12.https://github.com/antinvestor/service-profile\x1a\x14info@antinvestor.com*I\n" +
 	"\x0eApache License\x127https://github.com/antinvestor/apis/blob/master/LICENSE2\x06v1.1.0*':%\n" +
@@ -3883,7 +4006,7 @@ func file_profile_v1_profile_proto_rawDescGZIP() []byte {
 }
 
 var file_profile_v1_profile_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_profile_v1_profile_proto_msgTypes = make([]protoimpl.MessageInfo, 56)
+var file_profile_v1_profile_proto_msgTypes = make([]protoimpl.MessageInfo, 58)
 var file_profile_v1_profile_proto_goTypes = []any{
 	(ContactType)(0),                          // 0: profile.v1.ContactType
 	(CommunicationLevel)(0),                   // 1: profile.v1.CommunicationLevel
@@ -3919,140 +4042,146 @@ var file_profile_v1_profile_proto_goTypes = []any{
 	(*CreateContactVerificationResponse)(nil), // 31: profile.v1.CreateContactVerificationResponse
 	(*CheckVerificationRequest)(nil),          // 32: profile.v1.CheckVerificationRequest
 	(*CheckVerificationResponse)(nil),         // 33: profile.v1.CheckVerificationResponse
-	(*RemoveContactRequest)(nil),              // 34: profile.v1.RemoveContactRequest
-	(*RemoveContactResponse)(nil),             // 35: profile.v1.RemoveContactResponse
-	(*SearchRosterRequest)(nil),               // 36: profile.v1.SearchRosterRequest
-	(*SearchRosterResponse)(nil),              // 37: profile.v1.SearchRosterResponse
-	(*RawContact)(nil),                        // 38: profile.v1.RawContact
-	(*AddRosterRequest)(nil),                  // 39: profile.v1.AddRosterRequest
-	(*AddRosterResponse)(nil),                 // 40: profile.v1.AddRosterResponse
-	(*RemoveRosterRequest)(nil),               // 41: profile.v1.RemoveRosterRequest
-	(*RemoveRosterResponse)(nil),              // 42: profile.v1.RemoveRosterResponse
-	(*AddAddressRequest)(nil),                 // 43: profile.v1.AddAddressRequest
-	(*AddAddressResponse)(nil),                // 44: profile.v1.AddAddressResponse
-	(*GetByContactRequest)(nil),               // 45: profile.v1.GetByContactRequest
-	(*GetByContactResponse)(nil),              // 46: profile.v1.GetByContactResponse
-	(*GetByHandleRequest)(nil),                // 47: profile.v1.GetByHandleRequest
-	(*GetByHandleResponse)(nil),               // 48: profile.v1.GetByHandleResponse
-	(*GetByIDAndPartitionRequest)(nil),        // 49: profile.v1.GetByIDAndPartitionRequest
-	(*GetByIDAndPartitionResponse)(nil),       // 50: profile.v1.GetByIDAndPartitionResponse
-	(*PropertyHistoryRequest)(nil),            // 51: profile.v1.PropertyHistoryRequest
-	(*PropertyEntryObject)(nil),               // 52: profile.v1.PropertyEntryObject
-	(*PropertyHistoryResponse)(nil),           // 53: profile.v1.PropertyHistoryResponse
-	(*ListRelationshipRequest)(nil),           // 54: profile.v1.ListRelationshipRequest
-	(*ListRelationshipResponse)(nil),          // 55: profile.v1.ListRelationshipResponse
-	(*AddRelationshipRequest)(nil),            // 56: profile.v1.AddRelationshipRequest
-	(*AddRelationshipResponse)(nil),           // 57: profile.v1.AddRelationshipResponse
-	(*DeleteRelationshipRequest)(nil),         // 58: profile.v1.DeleteRelationshipRequest
-	(*DeleteRelationshipResponse)(nil),        // 59: profile.v1.DeleteRelationshipResponse
-	(v1.STATE)(0),                             // 60: common.v1.STATE
-	(*structpb.Struct)(nil),                   // 61: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),             // 62: google.protobuf.Timestamp
+	(*ReclaimContactRequest)(nil),             // 34: profile.v1.ReclaimContactRequest
+	(*ReclaimContactResponse)(nil),            // 35: profile.v1.ReclaimContactResponse
+	(*RemoveContactRequest)(nil),              // 36: profile.v1.RemoveContactRequest
+	(*RemoveContactResponse)(nil),             // 37: profile.v1.RemoveContactResponse
+	(*SearchRosterRequest)(nil),               // 38: profile.v1.SearchRosterRequest
+	(*SearchRosterResponse)(nil),              // 39: profile.v1.SearchRosterResponse
+	(*RawContact)(nil),                        // 40: profile.v1.RawContact
+	(*AddRosterRequest)(nil),                  // 41: profile.v1.AddRosterRequest
+	(*AddRosterResponse)(nil),                 // 42: profile.v1.AddRosterResponse
+	(*RemoveRosterRequest)(nil),               // 43: profile.v1.RemoveRosterRequest
+	(*RemoveRosterResponse)(nil),              // 44: profile.v1.RemoveRosterResponse
+	(*AddAddressRequest)(nil),                 // 45: profile.v1.AddAddressRequest
+	(*AddAddressResponse)(nil),                // 46: profile.v1.AddAddressResponse
+	(*GetByContactRequest)(nil),               // 47: profile.v1.GetByContactRequest
+	(*GetByContactResponse)(nil),              // 48: profile.v1.GetByContactResponse
+	(*GetByHandleRequest)(nil),                // 49: profile.v1.GetByHandleRequest
+	(*GetByHandleResponse)(nil),               // 50: profile.v1.GetByHandleResponse
+	(*GetByIDAndPartitionRequest)(nil),        // 51: profile.v1.GetByIDAndPartitionRequest
+	(*GetByIDAndPartitionResponse)(nil),       // 52: profile.v1.GetByIDAndPartitionResponse
+	(*PropertyHistoryRequest)(nil),            // 53: profile.v1.PropertyHistoryRequest
+	(*PropertyEntryObject)(nil),               // 54: profile.v1.PropertyEntryObject
+	(*PropertyHistoryResponse)(nil),           // 55: profile.v1.PropertyHistoryResponse
+	(*ListRelationshipRequest)(nil),           // 56: profile.v1.ListRelationshipRequest
+	(*ListRelationshipResponse)(nil),          // 57: profile.v1.ListRelationshipResponse
+	(*AddRelationshipRequest)(nil),            // 58: profile.v1.AddRelationshipRequest
+	(*AddRelationshipResponse)(nil),           // 59: profile.v1.AddRelationshipResponse
+	(*DeleteRelationshipRequest)(nil),         // 60: profile.v1.DeleteRelationshipRequest
+	(*DeleteRelationshipResponse)(nil),        // 61: profile.v1.DeleteRelationshipResponse
+	(v1.STATE)(0),                             // 62: common.v1.STATE
+	(*structpb.Struct)(nil),                   // 63: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),             // 64: google.protobuf.Timestamp
 }
 var file_profile_v1_profile_proto_depIdxs = []int32{
 	0,  // 0: profile.v1.ContactObject.type:type_name -> profile.v1.ContactType
 	1,  // 1: profile.v1.ContactObject.communication_level:type_name -> profile.v1.CommunicationLevel
-	60, // 2: profile.v1.ContactObject.state:type_name -> common.v1.STATE
-	61, // 3: profile.v1.ContactObject.extra:type_name -> google.protobuf.Struct
+	62, // 2: profile.v1.ContactObject.state:type_name -> common.v1.STATE
+	63, // 3: profile.v1.ContactObject.extra:type_name -> google.protobuf.Struct
 	4,  // 4: profile.v1.RosterObject.contact:type_name -> profile.v1.ContactObject
-	61, // 5: profile.v1.RosterObject.extra:type_name -> google.protobuf.Struct
+	63, // 5: profile.v1.RosterObject.extra:type_name -> google.protobuf.Struct
 	2,  // 6: profile.v1.ProfileObject.type:type_name -> profile.v1.ProfileType
-	61, // 7: profile.v1.ProfileObject.properties:type_name -> google.protobuf.Struct
+	63, // 7: profile.v1.ProfileObject.properties:type_name -> google.protobuf.Struct
 	4,  // 8: profile.v1.ProfileObject.contacts:type_name -> profile.v1.ContactObject
 	6,  // 9: profile.v1.ProfileObject.addresses:type_name -> profile.v1.AddressObject
-	60, // 10: profile.v1.ProfileObject.state:type_name -> common.v1.STATE
+	62, // 10: profile.v1.ProfileObject.state:type_name -> common.v1.STATE
 	8,  // 11: profile.v1.ProfileObject.accounts:type_name -> profile.v1.ProfileAccount
 	3,  // 12: profile.v1.RelationshipObject.type:type_name -> profile.v1.RelationshipType
-	61, // 13: profile.v1.RelationshipObject.properties:type_name -> google.protobuf.Struct
+	63, // 13: profile.v1.RelationshipObject.properties:type_name -> google.protobuf.Struct
 	9,  // 14: profile.v1.RelationshipObject.child_entry:type_name -> profile.v1.EntryItem
 	9,  // 15: profile.v1.RelationshipObject.parent_entry:type_name -> profile.v1.EntryItem
 	7,  // 16: profile.v1.RelationshipObject.peer_profile:type_name -> profile.v1.ProfileObject
 	7,  // 17: profile.v1.GetByIdResponse.data:type_name -> profile.v1.ProfileObject
-	61, // 18: profile.v1.SearchRequest.extras:type_name -> google.protobuf.Struct
+	63, // 18: profile.v1.SearchRequest.extras:type_name -> google.protobuf.Struct
 	7,  // 19: profile.v1.SearchResponse.data:type_name -> profile.v1.ProfileObject
 	7,  // 20: profile.v1.MergeResponse.data:type_name -> profile.v1.ProfileObject
 	2,  // 21: profile.v1.CreateRequest.type:type_name -> profile.v1.ProfileType
-	61, // 22: profile.v1.CreateRequest.properties:type_name -> google.protobuf.Struct
+	63, // 22: profile.v1.CreateRequest.properties:type_name -> google.protobuf.Struct
 	7,  // 23: profile.v1.CreateResponse.data:type_name -> profile.v1.ProfileObject
-	61, // 24: profile.v1.UpdateRequest.properties:type_name -> google.protobuf.Struct
-	60, // 25: profile.v1.UpdateRequest.state:type_name -> common.v1.STATE
+	63, // 24: profile.v1.UpdateRequest.properties:type_name -> google.protobuf.Struct
+	62, // 25: profile.v1.UpdateRequest.state:type_name -> common.v1.STATE
 	7,  // 26: profile.v1.UpdateResponse.data:type_name -> profile.v1.ProfileObject
-	61, // 27: profile.v1.AddContactRequest.extras:type_name -> google.protobuf.Struct
+	63, // 27: profile.v1.AddContactRequest.extras:type_name -> google.protobuf.Struct
 	7,  // 28: profile.v1.AddContactResponse.data:type_name -> profile.v1.ProfileObject
-	61, // 29: profile.v1.CreateContactRequest.extras:type_name -> google.protobuf.Struct
+	63, // 29: profile.v1.CreateContactRequest.extras:type_name -> google.protobuf.Struct
 	4,  // 30: profile.v1.CreateContactResponse.data:type_name -> profile.v1.ContactObject
 	4,  // 31: profile.v1.GetContactsResponse.data:type_name -> profile.v1.ContactObject
 	28, // 32: profile.v1.ResolveAccountsResponse.data:type_name -> profile.v1.AccountOwner
-	7,  // 33: profile.v1.RemoveContactResponse.data:type_name -> profile.v1.ProfileObject
-	61, // 34: profile.v1.SearchRosterRequest.extras:type_name -> google.protobuf.Struct
-	5,  // 35: profile.v1.SearchRosterResponse.data:type_name -> profile.v1.RosterObject
-	61, // 36: profile.v1.RawContact.extras:type_name -> google.protobuf.Struct
-	38, // 37: profile.v1.AddRosterRequest.data:type_name -> profile.v1.RawContact
-	5,  // 38: profile.v1.AddRosterResponse.data:type_name -> profile.v1.RosterObject
-	5,  // 39: profile.v1.RemoveRosterResponse.roster:type_name -> profile.v1.RosterObject
-	6,  // 40: profile.v1.AddAddressRequest.address:type_name -> profile.v1.AddressObject
-	7,  // 41: profile.v1.AddAddressResponse.data:type_name -> profile.v1.ProfileObject
-	7,  // 42: profile.v1.GetByContactResponse.data:type_name -> profile.v1.ProfileObject
-	7,  // 43: profile.v1.GetByHandleResponse.data:type_name -> profile.v1.ProfileObject
-	7,  // 44: profile.v1.GetByIDAndPartitionResponse.data:type_name -> profile.v1.ProfileObject
-	62, // 45: profile.v1.PropertyEntryObject.created_at:type_name -> google.protobuf.Timestamp
-	52, // 46: profile.v1.PropertyHistoryResponse.entries:type_name -> profile.v1.PropertyEntryObject
-	10, // 47: profile.v1.ListRelationshipResponse.data:type_name -> profile.v1.RelationshipObject
-	3,  // 48: profile.v1.AddRelationshipRequest.type:type_name -> profile.v1.RelationshipType
-	61, // 49: profile.v1.AddRelationshipRequest.properties:type_name -> google.protobuf.Struct
-	10, // 50: profile.v1.AddRelationshipResponse.data:type_name -> profile.v1.RelationshipObject
-	10, // 51: profile.v1.DeleteRelationshipResponse.data:type_name -> profile.v1.RelationshipObject
-	11, // 52: profile.v1.ProfileService.GetById:input_type -> profile.v1.GetByIdRequest
-	45, // 53: profile.v1.ProfileService.GetByContact:input_type -> profile.v1.GetByContactRequest
-	47, // 54: profile.v1.ProfileService.GetByHandle:input_type -> profile.v1.GetByHandleRequest
-	13, // 55: profile.v1.ProfileService.Search:input_type -> profile.v1.SearchRequest
-	15, // 56: profile.v1.ProfileService.Merge:input_type -> profile.v1.MergeRequest
-	17, // 57: profile.v1.ProfileService.Create:input_type -> profile.v1.CreateRequest
-	19, // 58: profile.v1.ProfileService.Update:input_type -> profile.v1.UpdateRequest
-	21, // 59: profile.v1.ProfileService.AddContact:input_type -> profile.v1.AddContactRequest
-	23, // 60: profile.v1.ProfileService.CreateContact:input_type -> profile.v1.CreateContactRequest
-	25, // 61: profile.v1.ProfileService.GetContacts:input_type -> profile.v1.GetContactsRequest
-	30, // 62: profile.v1.ProfileService.CreateContactVerification:input_type -> profile.v1.CreateContactVerificationRequest
-	32, // 63: profile.v1.ProfileService.CheckVerification:input_type -> profile.v1.CheckVerificationRequest
-	34, // 64: profile.v1.ProfileService.RemoveContact:input_type -> profile.v1.RemoveContactRequest
-	36, // 65: profile.v1.ProfileService.SearchRoster:input_type -> profile.v1.SearchRosterRequest
-	39, // 66: profile.v1.ProfileService.AddRoster:input_type -> profile.v1.AddRosterRequest
-	41, // 67: profile.v1.ProfileService.RemoveRoster:input_type -> profile.v1.RemoveRosterRequest
-	43, // 68: profile.v1.ProfileService.AddAddress:input_type -> profile.v1.AddAddressRequest
-	56, // 69: profile.v1.ProfileService.AddRelationship:input_type -> profile.v1.AddRelationshipRequest
-	58, // 70: profile.v1.ProfileService.DeleteRelationship:input_type -> profile.v1.DeleteRelationshipRequest
-	54, // 71: profile.v1.ProfileService.ListRelationship:input_type -> profile.v1.ListRelationshipRequest
-	49, // 72: profile.v1.ProfileService.GetByIDAndPartition:input_type -> profile.v1.GetByIDAndPartitionRequest
-	51, // 73: profile.v1.ProfileService.PropertyHistory:input_type -> profile.v1.PropertyHistoryRequest
-	27, // 74: profile.v1.ProfileService.ResolveAccounts:input_type -> profile.v1.ResolveAccountsRequest
-	12, // 75: profile.v1.ProfileService.GetById:output_type -> profile.v1.GetByIdResponse
-	46, // 76: profile.v1.ProfileService.GetByContact:output_type -> profile.v1.GetByContactResponse
-	48, // 77: profile.v1.ProfileService.GetByHandle:output_type -> profile.v1.GetByHandleResponse
-	14, // 78: profile.v1.ProfileService.Search:output_type -> profile.v1.SearchResponse
-	16, // 79: profile.v1.ProfileService.Merge:output_type -> profile.v1.MergeResponse
-	18, // 80: profile.v1.ProfileService.Create:output_type -> profile.v1.CreateResponse
-	20, // 81: profile.v1.ProfileService.Update:output_type -> profile.v1.UpdateResponse
-	22, // 82: profile.v1.ProfileService.AddContact:output_type -> profile.v1.AddContactResponse
-	24, // 83: profile.v1.ProfileService.CreateContact:output_type -> profile.v1.CreateContactResponse
-	26, // 84: profile.v1.ProfileService.GetContacts:output_type -> profile.v1.GetContactsResponse
-	31, // 85: profile.v1.ProfileService.CreateContactVerification:output_type -> profile.v1.CreateContactVerificationResponse
-	33, // 86: profile.v1.ProfileService.CheckVerification:output_type -> profile.v1.CheckVerificationResponse
-	35, // 87: profile.v1.ProfileService.RemoveContact:output_type -> profile.v1.RemoveContactResponse
-	37, // 88: profile.v1.ProfileService.SearchRoster:output_type -> profile.v1.SearchRosterResponse
-	40, // 89: profile.v1.ProfileService.AddRoster:output_type -> profile.v1.AddRosterResponse
-	42, // 90: profile.v1.ProfileService.RemoveRoster:output_type -> profile.v1.RemoveRosterResponse
-	44, // 91: profile.v1.ProfileService.AddAddress:output_type -> profile.v1.AddAddressResponse
-	57, // 92: profile.v1.ProfileService.AddRelationship:output_type -> profile.v1.AddRelationshipResponse
-	59, // 93: profile.v1.ProfileService.DeleteRelationship:output_type -> profile.v1.DeleteRelationshipResponse
-	55, // 94: profile.v1.ProfileService.ListRelationship:output_type -> profile.v1.ListRelationshipResponse
-	50, // 95: profile.v1.ProfileService.GetByIDAndPartition:output_type -> profile.v1.GetByIDAndPartitionResponse
-	53, // 96: profile.v1.ProfileService.PropertyHistory:output_type -> profile.v1.PropertyHistoryResponse
-	29, // 97: profile.v1.ProfileService.ResolveAccounts:output_type -> profile.v1.ResolveAccountsResponse
-	75, // [75:98] is the sub-list for method output_type
-	52, // [52:75] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	63, // 33: profile.v1.ReclaimContactRequest.properties:type_name -> google.protobuf.Struct
+	7,  // 34: profile.v1.ReclaimContactResponse.data:type_name -> profile.v1.ProfileObject
+	7,  // 35: profile.v1.RemoveContactResponse.data:type_name -> profile.v1.ProfileObject
+	63, // 36: profile.v1.SearchRosterRequest.extras:type_name -> google.protobuf.Struct
+	5,  // 37: profile.v1.SearchRosterResponse.data:type_name -> profile.v1.RosterObject
+	63, // 38: profile.v1.RawContact.extras:type_name -> google.protobuf.Struct
+	40, // 39: profile.v1.AddRosterRequest.data:type_name -> profile.v1.RawContact
+	5,  // 40: profile.v1.AddRosterResponse.data:type_name -> profile.v1.RosterObject
+	5,  // 41: profile.v1.RemoveRosterResponse.roster:type_name -> profile.v1.RosterObject
+	6,  // 42: profile.v1.AddAddressRequest.address:type_name -> profile.v1.AddressObject
+	7,  // 43: profile.v1.AddAddressResponse.data:type_name -> profile.v1.ProfileObject
+	7,  // 44: profile.v1.GetByContactResponse.data:type_name -> profile.v1.ProfileObject
+	7,  // 45: profile.v1.GetByHandleResponse.data:type_name -> profile.v1.ProfileObject
+	7,  // 46: profile.v1.GetByIDAndPartitionResponse.data:type_name -> profile.v1.ProfileObject
+	64, // 47: profile.v1.PropertyEntryObject.created_at:type_name -> google.protobuf.Timestamp
+	54, // 48: profile.v1.PropertyHistoryResponse.entries:type_name -> profile.v1.PropertyEntryObject
+	10, // 49: profile.v1.ListRelationshipResponse.data:type_name -> profile.v1.RelationshipObject
+	3,  // 50: profile.v1.AddRelationshipRequest.type:type_name -> profile.v1.RelationshipType
+	63, // 51: profile.v1.AddRelationshipRequest.properties:type_name -> google.protobuf.Struct
+	10, // 52: profile.v1.AddRelationshipResponse.data:type_name -> profile.v1.RelationshipObject
+	10, // 53: profile.v1.DeleteRelationshipResponse.data:type_name -> profile.v1.RelationshipObject
+	11, // 54: profile.v1.ProfileService.GetById:input_type -> profile.v1.GetByIdRequest
+	47, // 55: profile.v1.ProfileService.GetByContact:input_type -> profile.v1.GetByContactRequest
+	49, // 56: profile.v1.ProfileService.GetByHandle:input_type -> profile.v1.GetByHandleRequest
+	13, // 57: profile.v1.ProfileService.Search:input_type -> profile.v1.SearchRequest
+	15, // 58: profile.v1.ProfileService.Merge:input_type -> profile.v1.MergeRequest
+	17, // 59: profile.v1.ProfileService.Create:input_type -> profile.v1.CreateRequest
+	19, // 60: profile.v1.ProfileService.Update:input_type -> profile.v1.UpdateRequest
+	21, // 61: profile.v1.ProfileService.AddContact:input_type -> profile.v1.AddContactRequest
+	23, // 62: profile.v1.ProfileService.CreateContact:input_type -> profile.v1.CreateContactRequest
+	25, // 63: profile.v1.ProfileService.GetContacts:input_type -> profile.v1.GetContactsRequest
+	30, // 64: profile.v1.ProfileService.CreateContactVerification:input_type -> profile.v1.CreateContactVerificationRequest
+	32, // 65: profile.v1.ProfileService.CheckVerification:input_type -> profile.v1.CheckVerificationRequest
+	34, // 66: profile.v1.ProfileService.ReclaimContact:input_type -> profile.v1.ReclaimContactRequest
+	36, // 67: profile.v1.ProfileService.RemoveContact:input_type -> profile.v1.RemoveContactRequest
+	38, // 68: profile.v1.ProfileService.SearchRoster:input_type -> profile.v1.SearchRosterRequest
+	41, // 69: profile.v1.ProfileService.AddRoster:input_type -> profile.v1.AddRosterRequest
+	43, // 70: profile.v1.ProfileService.RemoveRoster:input_type -> profile.v1.RemoveRosterRequest
+	45, // 71: profile.v1.ProfileService.AddAddress:input_type -> profile.v1.AddAddressRequest
+	58, // 72: profile.v1.ProfileService.AddRelationship:input_type -> profile.v1.AddRelationshipRequest
+	60, // 73: profile.v1.ProfileService.DeleteRelationship:input_type -> profile.v1.DeleteRelationshipRequest
+	56, // 74: profile.v1.ProfileService.ListRelationship:input_type -> profile.v1.ListRelationshipRequest
+	51, // 75: profile.v1.ProfileService.GetByIDAndPartition:input_type -> profile.v1.GetByIDAndPartitionRequest
+	53, // 76: profile.v1.ProfileService.PropertyHistory:input_type -> profile.v1.PropertyHistoryRequest
+	27, // 77: profile.v1.ProfileService.ResolveAccounts:input_type -> profile.v1.ResolveAccountsRequest
+	12, // 78: profile.v1.ProfileService.GetById:output_type -> profile.v1.GetByIdResponse
+	48, // 79: profile.v1.ProfileService.GetByContact:output_type -> profile.v1.GetByContactResponse
+	50, // 80: profile.v1.ProfileService.GetByHandle:output_type -> profile.v1.GetByHandleResponse
+	14, // 81: profile.v1.ProfileService.Search:output_type -> profile.v1.SearchResponse
+	16, // 82: profile.v1.ProfileService.Merge:output_type -> profile.v1.MergeResponse
+	18, // 83: profile.v1.ProfileService.Create:output_type -> profile.v1.CreateResponse
+	20, // 84: profile.v1.ProfileService.Update:output_type -> profile.v1.UpdateResponse
+	22, // 85: profile.v1.ProfileService.AddContact:output_type -> profile.v1.AddContactResponse
+	24, // 86: profile.v1.ProfileService.CreateContact:output_type -> profile.v1.CreateContactResponse
+	26, // 87: profile.v1.ProfileService.GetContacts:output_type -> profile.v1.GetContactsResponse
+	31, // 88: profile.v1.ProfileService.CreateContactVerification:output_type -> profile.v1.CreateContactVerificationResponse
+	33, // 89: profile.v1.ProfileService.CheckVerification:output_type -> profile.v1.CheckVerificationResponse
+	35, // 90: profile.v1.ProfileService.ReclaimContact:output_type -> profile.v1.ReclaimContactResponse
+	37, // 91: profile.v1.ProfileService.RemoveContact:output_type -> profile.v1.RemoveContactResponse
+	39, // 92: profile.v1.ProfileService.SearchRoster:output_type -> profile.v1.SearchRosterResponse
+	42, // 93: profile.v1.ProfileService.AddRoster:output_type -> profile.v1.AddRosterResponse
+	44, // 94: profile.v1.ProfileService.RemoveRoster:output_type -> profile.v1.RemoveRosterResponse
+	46, // 95: profile.v1.ProfileService.AddAddress:output_type -> profile.v1.AddAddressResponse
+	59, // 96: profile.v1.ProfileService.AddRelationship:output_type -> profile.v1.AddRelationshipResponse
+	61, // 97: profile.v1.ProfileService.DeleteRelationship:output_type -> profile.v1.DeleteRelationshipResponse
+	57, // 98: profile.v1.ProfileService.ListRelationship:output_type -> profile.v1.ListRelationshipResponse
+	52, // 99: profile.v1.ProfileService.GetByIDAndPartition:output_type -> profile.v1.GetByIDAndPartitionResponse
+	55, // 100: profile.v1.ProfileService.PropertyHistory:output_type -> profile.v1.PropertyHistoryResponse
+	29, // 101: profile.v1.ProfileService.ResolveAccounts:output_type -> profile.v1.ResolveAccountsResponse
+	78, // [78:102] is the sub-list for method output_type
+	54, // [54:78] is the sub-list for method input_type
+	54, // [54:54] is the sub-list for extension type_name
+	54, // [54:54] is the sub-list for extension extendee
+	0,  // [0:54] is the sub-list for field type_name
 }
 
 func init() { file_profile_v1_profile_proto_init() }
@@ -4066,7 +4195,7 @@ func file_profile_v1_profile_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_profile_v1_profile_proto_rawDesc), len(file_profile_v1_profile_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   56,
+			NumMessages:   58,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

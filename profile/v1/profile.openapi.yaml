@@ -1048,6 +1048,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/profile.v1.PropertyHistoryResponse'
+  /profile.v1.ProfileService/ReclaimContact:
+    post:
+      tags:
+        - Contacts
+        - profile.v1.ProfileService
+      summary: Reclaim a contact
+      description: 'Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code: it moves to a new profile for them, or stays where it is when it is that profile''s only contact. Platform services only.'
+      operationId: reclaimContact
+      parameters:
+        - name: Connect-Protocol-Version
+          in: header
+          description: Define the version of the Connect protocol
+          schema:
+            $ref: '#/components/schemas/connect-protocol-version'
+          example: 1
+        - name: Connect-Timeout-Ms
+          in: header
+          description: Define the timeout, in ms
+          schema:
+            $ref: '#/components/schemas/connect-timeout-header'
+          example: 1000
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/profile.v1.ReclaimContactRequest'
+        required: true
+      responses:
+        default:
+          description: Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/connect.error'
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/profile.v1.ReclaimContactResponse'
   /profile.v1.ProfileService/RemoveContact:
     post:
       tags:
@@ -2218,6 +2258,45 @@ components:
           title: extras
       title: RawContact
       additionalProperties: false
+    profile.v1.ReclaimContactRequest:
+      type: object
+      properties:
+        contactId:
+          type: string
+          title: contact_id
+          maxLength: 40
+          minLength: 3
+          pattern: '[0-9a-z_-]{3,40}'
+          description: The contact to reclaim.
+        verificationId:
+          type: string
+          title: verification_id
+          maxLength: 40
+          minLength: 3
+          pattern: '[0-9a-z_-]{3,40}'
+          description: |-
+            A verification of that contact, issued by the calling service and
+             checked successfully moments ago. Each verification reclaims once.
+        properties:
+          allOf:
+            - $ref: '#/components/schemas/google.protobuf.Struct'
+          title: properties
+          description: Properties for the new profile (for example src).
+      title: ReclaimContactRequest
+      additionalProperties: false
+      description: |-
+        ReclaimContactRequest names the contact and the checked verification that
+         proves the caller's person controls it.
+    profile.v1.ReclaimContactResponse:
+      type: object
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/profile.v1.ProfileObject'
+          title: data
+      title: ReclaimContactResponse
+      additionalProperties: false
+      description: ReclaimContactResponse is the profile the contact now belongs to.
     profile.v1.RelationshipObject:
       type: object
       properties:

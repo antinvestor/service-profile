@@ -66,6 +66,9 @@ const (
 	// ProfileServiceCheckVerificationProcedure is the procedure name of the ProfileService's
 	// CheckVerification RPC.
 	ProfileServiceCheckVerificationProcedure = "/profile.v1.ProfileService/CheckVerification"
+	// ProfileServiceReclaimContactProcedure is the procedure name of the ProfileService's
+	// ReclaimContact RPC.
+	ProfileServiceReclaimContactProcedure = "/profile.v1.ProfileService/ReclaimContact"
 	// ProfileServiceRemoveContactProcedure is the procedure name of the ProfileService's RemoveContact
 	// RPC.
 	ProfileServiceRemoveContactProcedure = "/profile.v1.ProfileService/RemoveContact"
@@ -189,6 +192,13 @@ var (
 			Procedure:  ProfileServiceCheckVerificationProcedure,
 		}
 	})
+	profileServiceReclaimContactSpec = sync.OnceValue(func() connect.Spec {
+		return connect.Spec{
+			StreamType: connect.StreamTypeUnary,
+			Schema:     v1.File_profile_v1_profile_proto.Services().ByName("ProfileService").Methods().ByName("ReclaimContact"),
+			Procedure:  ProfileServiceReclaimContactProcedure,
+		}
+	})
 	profileServiceRemoveContactSpec = sync.OnceValue(func() connect.Spec {
 		return connect.Spec{
 			StreamType: connect.StreamTypeUnary,
@@ -301,6 +311,16 @@ type ProfileServiceClient interface {
 	CreateContactVerification(context.Context, *v1.CreateContactVerificationRequest) (*v1.CreateContactVerificationResponse, error)
 	// CheckVerification verifies a contact using the provided code.
 	CheckVerification(context.Context, *v1.CheckVerificationRequest) (*v1.CheckVerificationResponse, error)
+	// ReclaimContact gives a contact back to the person who has just proven
+	// they control it, when its link to a profile was made before link
+	// sources were recorded and never proven. When the profile holds other
+	// contacts, the contact moves to a new profile for that person and the
+	// profile it left is told through its other contacts; when it is the
+	// profile's only contact, the link is confirmed in place. Either way the
+	// change is recorded as a profile.contact_reclaimed fact. Platform
+	// services only (the sign-in service, after a code it issued was
+	// checked).
+	ReclaimContact(context.Context, *v1.ReclaimContactRequest) (*v1.ReclaimContactResponse, error)
 	// RemoveContact removes a contact from a profile.
 	RemoveContact(context.Context, *v1.RemoveContactRequest) (*v1.RemoveContactResponse, error)
 	// SearchRoster searches a user's contact roster.
@@ -423,6 +443,16 @@ type ProfileServiceHandler interface {
 	CreateContactVerification(context.Context, *v1.CreateContactVerificationRequest) (*v1.CreateContactVerificationResponse, error)
 	// CheckVerification verifies a contact using the provided code.
 	CheckVerification(context.Context, *v1.CheckVerificationRequest) (*v1.CheckVerificationResponse, error)
+	// ReclaimContact gives a contact back to the person who has just proven
+	// they control it, when its link to a profile was made before link
+	// sources were recorded and never proven. When the profile holds other
+	// contacts, the contact moves to a new profile for that person and the
+	// profile it left is told through its other contacts; when it is the
+	// profile's only contact, the link is confirmed in place. Either way the
+	// change is recorded as a profile.contact_reclaimed fact. Platform
+	// services only (the sign-in service, after a code it issued was
+	// checked).
+	ReclaimContact(context.Context, *v1.ReclaimContactRequest) (*v1.ReclaimContactResponse, error)
 	// RemoveContact removes a contact from a profile.
 	RemoveContact(context.Context, *v1.RemoveContactRequest) (*v1.RemoveContactResponse, error)
 	// SearchRoster searches a user's contact roster.
@@ -466,6 +496,7 @@ func RegisterProfileServiceHandler(server *connect.Server, svc ProfileServiceHan
 		connect.Method{Spec: profileServiceGetContactsSpec(), Handler: adapter.getContacts},
 		connect.Method{Spec: profileServiceCreateContactVerificationSpec(), Handler: adapter.createContactVerification},
 		connect.Method{Spec: profileServiceCheckVerificationSpec(), Handler: adapter.checkVerification},
+		connect.Method{Spec: profileServiceReclaimContactSpec(), Handler: adapter.reclaimContact},
 		connect.Method{Spec: profileServiceRemoveContactSpec(), Handler: adapter.removeContact},
 		connect.Method{Spec: profileServiceSearchRosterSpec(), Handler: adapter.searchRoster},
 		connect.Method{Spec: profileServiceAddRosterSpec(), Handler: adapter.addRoster},
@@ -576,6 +607,10 @@ func (UnimplementedProfileServiceHandler) CreateContactVerification(context.Cont
 
 func (UnimplementedProfileServiceHandler) CheckVerification(context.Context, *v1.CheckVerificationRequest) (*v1.CheckVerificationResponse, error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.CheckVerification is not implemented")
+}
+
+func (UnimplementedProfileServiceHandler) ReclaimContact(context.Context, *v1.ReclaimContactRequest) (*v1.ReclaimContactResponse, error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, "profile.v1.ProfileService.ReclaimContact is not implemented")
 }
 
 func (UnimplementedProfileServiceHandler) RemoveContact(context.Context, *v1.RemoveContactRequest) (*v1.RemoveContactResponse, error) {
@@ -717,6 +752,14 @@ func (c *profileServiceClient) CreateContactVerification(ctx context.Context, re
 func (c *profileServiceClient) CheckVerification(ctx context.Context, req *v1.CheckVerificationRequest) (*v1.CheckVerificationResponse, error) {
 	var res v1.CheckVerificationResponse
 	if err := c.client.CallUnary(ctx, profileServiceCheckVerificationSpec(), req, &res); err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+func (c *profileServiceClient) ReclaimContact(ctx context.Context, req *v1.ReclaimContactRequest) (*v1.ReclaimContactResponse, error) {
+	var res v1.ReclaimContactResponse
+	if err := c.client.CallUnary(ctx, profileServiceReclaimContactSpec(), req, &res); err != nil {
 		return nil, err
 	}
 	return &res, nil
@@ -946,6 +989,18 @@ func (h profileServiceHandler) checkVerification(ctx context.Context, _ connect.
 		return err
 	}
 	res, err := h.svc.CheckVerification(ctx, &req)
+	if err != nil {
+		return err
+	}
+	return stream.Send(res)
+}
+
+func (h profileServiceHandler) reclaimContact(ctx context.Context, _ connect.Spec, stream connect.ServerStream) error {
+	var req v1.ReclaimContactRequest
+	if err := stream.Receive(&req); err != nil {
+		return err
+	}
+	res, err := h.svc.ReclaimContact(ctx, &req)
 	if err != nil {
 		return err
 	}
