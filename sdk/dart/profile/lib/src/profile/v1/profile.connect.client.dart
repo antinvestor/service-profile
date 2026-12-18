@@ -230,13 +230,13 @@ extension type ProfileServiceClient (connect.Transport _transport) {
 
   /// ReclaimContact gives a contact back to the person who has just proven
   /// they control it, when its link to a profile was made before link
-  /// sources were recorded and never proven. When the profile holds other
-  /// contacts, the contact moves to a new profile for that person and the
-  /// profile it left is told through its other contacts; when it is the
-  /// profile's only contact, the link is confirmed in place. Either way the
-  /// change is recorded as a profile.contact_reclaimed fact. Platform
-  /// services only (the sign-in service, after a code it issued was
-  /// checked).
+  /// sources were recorded and never proven. When the profile was created
+  /// with the contact, or holds no other contact, the link is confirmed in
+  /// place. Otherwise the contact was added later: it moves to a new profile
+  /// for that person, and the profile it left is told through its other
+  /// contacts. Either way the change is recorded as a
+  /// profile.contact_reclaimed fact. Platform services only (the sign-in
+  /// service, after a code it issued was checked).
   Future<profilev1profile.ReclaimContactResponse> reclaimContact(
     profilev1profile.ReclaimContactRequest input, {
     connect.Headers? headers,

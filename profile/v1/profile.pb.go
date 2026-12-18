@@ -3902,7 +3902,7 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\x06MEMBER\x10\x00\x12\x0e\n" +
 	"\n" +
 	"AFFILIATED\x10\x01\x12\x10\n" +
-	"\fBLACK_LISTED\x10\x022\xd5:\n" +
+	"\fBLACK_LISTED\x10\x022\xf8:\n" +
 	"\x0eProfileService\x12\xf1\x01\n" +
 	"\aGetById\x12\x1a.profile.v1.GetByIdRequest\x1a\x1b.profile.v1.GetByIdResponse\"\xac\x01\xbaG\x93\x01\n" +
 	"\bProfiles\x12\x11Get profile by ID\x1adRetrieves a complete profile by its unique identifier including contacts, addresses, and properties.*\x0egetProfileById\x82\xb5\x18\x0e\n" +
@@ -3941,9 +3941,9 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\x0econtact_manage\x12\xaa\x02\n" +
 	"\x11CheckVerification\x12$.profile.v1.CheckVerificationRequest\x1a%.profile.v1.CheckVerificationResponse\"\xc7\x01\xbaG\xaf\x01\n" +
 	"\bContacts\x12\x17Check verification code\x1awVerifies a contact by checking the provided verification code. Tracks verification attempts and returns success status.*\x11checkVerification\x82\xb5\x18\x10\n" +
-	"\x0econtact_manage\x12\x90\x03\n" +
-	"\x0eReclaimContact\x12!.profile.v1.ReclaimContactRequest\x1a\".profile.v1.ReclaimContactResponse\"\xb6\x02\xbaG\x9e\x02\n" +
-	"\bContacts\x12\x11Reclaim a contact\x1a\xee\x01Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code: it moves to a new profile for them, or stays where it is when it is that profile's only contact. Platform services only.*\x0ereclaimContact\x82\xb5\x18\x10\n" +
+	"\x0econtact_manage\x12\xb3\x03\n" +
+	"\x0eReclaimContact\x12!.profile.v1.ReclaimContactRequest\x1a\".profile.v1.ReclaimContactResponse\"\xd9\x02\xbaG\xc1\x02\n" +
+	"\bContacts\x12\x11Reclaim a contact\x1a\x91\x02Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code: it stays where it is when its profile was created with it or holds no other contact, and otherwise moves to a new profile for them. Platform services only.*\x0ereclaimContact\x82\xb5\x18\x10\n" +
 	"\x0econtact_manage\x12\xf6\x01\n" +
 	"\rRemoveContact\x12 .profile.v1.RemoveContactRequest\x1a!.profile.v1.RemoveContactResponse\"\x9f\x01\xbaG\x87\x01\n" +
 	"\bContacts\x12\x0eRemove contact\x1a\\Removes a contact from a profile. The contact is disassociated but may remain in the system.*\rremoveContact\x82\xb5\x18\x10\n" +

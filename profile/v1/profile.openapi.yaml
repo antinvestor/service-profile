@@ -1054,7 +1054,7 @@ paths:
         - Contacts
         - profile.v1.ProfileService
       summary: Reclaim a contact
-      description: 'Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code: it moves to a new profile for them, or stays where it is when it is that profile''s only contact. Platform services only.'
+      description: 'Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code: it stays where it is when its profile was created with it or holds no other contact, and otherwise moves to a new profile for them. Platform services only.'
       operationId: reclaimContact
       parameters:
         - name: Connect-Protocol-Version
