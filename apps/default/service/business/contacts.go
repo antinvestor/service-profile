@@ -8,6 +8,7 @@ import (
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 	"connectrpc.com/connect/v2"
+	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/data"
 	frevents "github.com/pitabwire/frame/v3/events"
 	"github.com/pitabwire/frame/v3/security"
@@ -41,6 +42,13 @@ type ContactBusiness interface {
 		extra data.JSONMap,
 	) (*models.Contact, error)
 	LinkToProfile(ctx context.Context, contact *models.Contact, profileID string) (*models.Contact, error)
+	// MarkPending records profileID as waiting for an already-loaded
+	// contact that is linked to no profile, persisting just that column.
+	MarkPending(ctx context.Context, contact *models.Contact, profileID string) (*models.Contact, error)
+	// AddPending finds or creates the contact for detail and records
+	// profileID as waiting for it. A contact linked to another profile is
+	// refused without saying whose it is.
+	AddPending(ctx context.Context, detail, profileID string, extra data.JSONMap) (*models.Contact, error)
 	RemoveContact(ctx context.Context, contactID, profileID string) (*models.Contact, error)
 	// RemoveContactKeepingOne unlinks the contact unless it is the profile's
 	// last one, safely against concurrent removals.
@@ -201,11 +209,13 @@ func (cb *contactBusiness) UpdateContact(
 	}
 	if contact.ProfileID == "" {
 		contact.ProfileID = profileID
+		contact.LinkSource = models.ContactLinkedByService
+		contact.PendingProfileID = ""
 	}
 
-	contact.Properties = contact.Properties.Update(extra)
+	contact.Properties = contact.Properties.Update(withoutReservedKeys(extra))
 
-	_, err = cb.contactRepository.Update(ctx, contact, "profile_id", "properties")
+	_, err = cb.contactRepository.Update(ctx, contact, "profile_id", "link_source", "pending_profile_id", "properties")
 	if err != nil {
 		return nil, err
 	}
@@ -222,10 +232,89 @@ func (cb *contactBusiness) LinkToProfile(
 	profileID string,
 ) (*models.Contact, error) {
 	contact.ProfileID = profileID
-	if _, err := cb.contactRepository.Update(ctx, contact, "profile_id"); err != nil {
+	contact.LinkSource = models.ContactLinkedByService
+	contact.PendingProfileID = ""
+	if _, err := cb.contactRepository.Update(
+		ctx,
+		contact,
+		"profile_id",
+		"link_source",
+		"pending_profile_id",
+	); err != nil {
 		return nil, err
 	}
 	return contact, nil
+}
+
+func (cb *contactBusiness) MarkPending(
+	ctx context.Context,
+	contact *models.Contact,
+	profileID string,
+) (*models.Contact, error) {
+	now := time.Now().UTC()
+	contact.PendingProfileID = profileID
+	contact.PendingSince = &now
+	contact.LinkSource = models.ContactLinkPending
+	if _, err := cb.contactRepository.Update(
+		ctx,
+		contact,
+		"pending_profile_id",
+		"pending_since",
+		"link_source",
+	); err != nil {
+		return nil, err
+	}
+	return contact, nil
+}
+
+func (cb *contactBusiness) AddPending(
+	ctx context.Context,
+	detail, profileID string,
+	extra data.JSONMap,
+) (*models.Contact, error) {
+	existing, err := cb.GetByDetail(ctx, detail)
+	if err != nil && !frame.ErrorIsNotFound(err) {
+		return nil, err
+	}
+	if len(existing) == 0 {
+		contact, createErr := cb.CreateContact(ctx, detail, extra)
+		if createErr != nil {
+			return nil, createErr
+		}
+		return cb.MarkPending(ctx, contact, profileID)
+	}
+	contact := existing[0]
+	switch contact.ProfileID {
+	case profileID:
+		return contact, nil
+	case "":
+		set, setErr := cb.contactRepository.SetPending(ctx, contact.GetID(), profileID)
+		if setErr != nil {
+			return nil, setErr
+		}
+		if !set {
+			return nil, connect.NewError(connect.CodeAlreadyExists, "the contact is already registered")
+		}
+		contact.PendingProfileID = profileID
+		contact.LinkSource = models.ContactLinkPending
+		return contact, nil
+	default:
+		return nil, connect.NewError(connect.CodeAlreadyExists, "the contact is already registered")
+	}
+}
+
+// withoutReservedKeys drops keys only the server sets from caller extras.
+func withoutReservedKeys(extra data.JSONMap) data.JSONMap {
+	if extra == nil {
+		return nil
+	}
+	clean := data.JSONMap{}
+	for k, v := range extra {
+		if k != models.ContactLinkSourceKey {
+			clean[k] = v
+		}
+	}
+	return clean
 }
 
 func (cb *contactBusiness) CreateContact(
@@ -233,6 +322,7 @@ func (cb *contactBusiness) CreateContact(
 	detail string,
 	extra data.JSONMap,
 ) (*models.Contact, error) {
+	extra = withoutReservedKeys(extra)
 	normalizedDetail := Normalize(ctx, detail)
 
 	contactType, err := ContactTypeFromDetail(ctx, normalizedDetail)
@@ -322,12 +412,27 @@ func (cb *contactBusiness) VerifyContact(
 		code = util.RandomNumericString(cb.cfg.LengthOfVerificationCode)
 	}
 
+	// A code for a contact waiting to be linked is for the profile it waits
+	// for: checking it links the contact to that profile only.
+	// A code for a contact waiting to be linked is for the waiting profile
+	// only when that profile's person asked for it. A code a platform
+	// service issues (sign-in) carries the contact's own profile: empty for
+	// a pending contact, so checking it can never link the pending claim.
+	requestedBy := ""
+	if claims := security.ClaimsFromContext(ctx); claims != nil && !IsPlatformService(ctx) {
+		requestedBy, _ = claims.GetSubject()
+	}
+	profileID := contact.ProfileID
+	if profileID == "" && requestedBy != "" && requestedBy == contact.PendingProfileID {
+		profileID = contact.PendingProfileID
+	}
 	verification := &models.Verification{
-		ProfileID: contact.ProfileID,
-		ContactID: contact.ID,
-		Code:      code,
-		ExpiresAt: expiryTime,
-		IssuedAt:  time.Now().UTC(),
+		ProfileID:   profileID,
+		ContactID:   contact.ID,
+		Code:        code,
+		ExpiresAt:   expiryTime,
+		IssuedAt:    time.Now().UTC(),
+		RequestedBy: requestedBy,
 	}
 
 	verification.GenID(ctx)
@@ -363,28 +468,24 @@ func (cb *contactBusiness) TakeCodeRequest(ctx context.Context, contactID string
 	now := time.Now().UTC()
 	quarter := now.Truncate(codeRequestShortWindow)
 	day := now.Truncate(codeRequestDayWindow)
-	limits := []struct {
-		key   string
-		limit int
-		end   time.Time
-	}{
-		{"contact:" + contactID + ":15m:" + quarter.Format(time.RFC3339), cb.cfg.VerificationRequestsPerContact15m,
-			quarter.Add(codeRequestShortWindow)},
-		{"contact:" + contactID + ":day:" + day.Format(time.DateOnly), cb.cfg.VerificationRequestsPerContactDay,
-			day.Add(codeRequestDayWindow)},
-		{"person:" + person + ":15m:" + quarter.Format(time.RFC3339), cb.cfg.VerificationRequestsPerPerson15m,
-			quarter.Add(codeRequestShortWindow)},
-		{"person:" + person + ":day:" + day.Format(time.DateOnly), cb.cfg.VerificationRequestsPerPersonDay,
-			day.Add(codeRequestDayWindow)},
+	// Person limits first: they are the ones a third party cannot use up
+	// for someone else.
+	limits := []repository.RequestLimit{
+		{Key: "person:" + person + ":15m:" + quarter.Format(time.RFC3339),
+			Limit: cb.cfg.VerificationRequestsPerPerson15m, WindowEnd: quarter.Add(codeRequestShortWindow)},
+		{Key: "person:" + person + ":day:" + day.Format(time.DateOnly),
+			Limit: cb.cfg.VerificationRequestsPerPersonDay, WindowEnd: day.Add(codeRequestDayWindow)},
+		{Key: "contact:" + contactID + ":15m:" + quarter.Format(time.RFC3339),
+			Limit: cb.cfg.VerificationRequestsPerContact15m, WindowEnd: quarter.Add(codeRequestShortWindow)},
+		{Key: "contact:" + contactID + ":day:" + day.Format(time.DateOnly),
+			Limit: cb.cfg.VerificationRequestsPerContactDay, WindowEnd: day.Add(codeRequestDayWindow)},
 	}
-	for _, l := range limits {
-		counted, err := cb.verificationRepository.TakeRequest(ctx, l.key, l.limit, l.end)
-		if err != nil {
-			return err
-		}
-		if !counted {
-			return connect.NewError(connect.CodeResourceExhausted, msgTooManyCodes)
-		}
+	counted, err := cb.verificationRepository.TakeRequests(ctx, limits)
+	if err != nil {
+		return err
+	}
+	if !counted {
+		return connect.NewError(connect.CodeResourceExhausted, msgTooManyCodes)
 	}
 	return nil
 }
