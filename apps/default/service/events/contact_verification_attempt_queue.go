@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"time"
 
@@ -13,6 +14,10 @@ import (
 )
 
 const VerificationAttemptEventHandlerName = "contact.verification.attempt.queue"
+
+// AttemptStateSuccess marks an attempt CheckVerification accepted: the right
+// code, within the attempt limit, before expiry was checked.
+const AttemptStateSuccess = "Success"
 
 type ContactVerificationAttemptedQueue struct {
 	ContactRepo      repository.ContactRepository
@@ -75,7 +80,11 @@ func (vaq *ContactVerificationAttemptedQueue) Execute(ctx context.Context, paylo
 		return nil
 	}
 
-	if verification.Code != attempt.Data || verification.ExpiresAt.Before(time.Now()) {
+	// Only an attempt CheckVerification accepted verifies the contact; the
+	// code is compared again so a forged payload cannot either.
+	if attempt.State != AttemptStateSuccess || verification.Code == "" ||
+		subtle.ConstantTimeCompare([]byte(verification.Code), []byte(attempt.Data)) != 1 ||
+		verification.ExpiresAt.Before(time.Now()) {
 		return nil
 	}
 

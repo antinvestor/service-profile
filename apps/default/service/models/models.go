@@ -178,6 +178,8 @@ type Verification struct {
 	Code       string    `gorm:"type:varchar(255)"                 json:"code"`
 	ExpiresAt  time.Time `                                         json:"expires_at"`
 	VerifiedAt time.Time `                                         json:"verified_at"`
+	// Attempts counts the codes checked against this verification.
+	Attempts int `gorm:"not null;default:0" json:"-"`
 }
 
 type VerificationAttempt struct {

@@ -27,8 +27,10 @@ import (
 	"github.com/antinvestor/service-profile/apps/default/service/authz"
 )
 
-// handlerAuthorizedProcedures check their permission in the handler, because
-// a person acting on their own profile needs no partition grant there.
+// handlerAuthorizedProcedures are authorised in the handler rather than by
+// the function access interceptor: a person acting on their own profile or
+// contacts needs no partition grant, and platform services are checked
+// against their grant there (checkPermission).
 //
 //nolint:gochecknoglobals // fixed list of procedure names
 var handlerAuthorizedProcedures = []string{

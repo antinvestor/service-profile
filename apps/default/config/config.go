@@ -40,6 +40,12 @@ type ProfileConfig struct {
 
 	LengthOfVerificationCode       int `envDefault:"6"     env:"LENGTH_OF_VERIFICATION_CODE"`
 	VerificationPinExpiryTimeInSec int `envDefault:"86400" env:"VERIFICATION_PIN_EXPIRY_TIME_IN_SEC"`
+	// VerificationSelfServiceExpiryInSec is how long a code a person asks
+	// for (adding or re-verifying their own contact) stays valid.
+	VerificationSelfServiceExpiryInSec int `envDefault:"900" env:"VERIFICATION_SELF_SERVICE_EXPIRY_IN_SEC"`
+	// VerificationMaxAttempts is how many codes may be checked against one
+	// verification, whoever checks them; it is spent after that.
+	VerificationMaxAttempts int `envDefault:"5" env:"VERIFICATION_MAX_ATTEMPTS"`
 
 	MessageTemplateContactVerification string `envDefault:"template.profilev1.contact.verification" env:"MESSAGE_TEMPLATE_CONTACT_VERIFICATION"`
 
