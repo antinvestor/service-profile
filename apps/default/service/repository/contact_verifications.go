@@ -7,6 +7,7 @@ import (
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/datastore/pool"
 	"github.com/pitabwire/frame/v3/workerpool"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"github.com/antinvestor/service-profile/apps/default/service/models"
@@ -59,6 +60,14 @@ func (vr *verificationRepository) GetAttempts(
 		Find(&verificationAttemptList).
 		Error
 	return verificationAttemptList, err
+}
+
+func (vr *verificationRepository) SpendAttempt(ctx context.Context, verificationID string, limit int) (bool, error) {
+	// Table, not Model: a zero model would get a generated id from its hooks.
+	res := vr.Pool().DB(ctx, false).Table("verifications").
+		Where("id = ? AND attempts < ? AND deleted_at IS NULL", verificationID, limit).
+		Update("attempts", gorm.Expr("attempts + 1"))
+	return res.RowsAffected == 1, res.Error
 }
 
 func (vr *verificationRepository) SaveAttempt(

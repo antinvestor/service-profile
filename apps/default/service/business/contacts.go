@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3/data"
 	frevents "github.com/pitabwire/frame/v3/events"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/util"
 	"github.com/ttacon/libphonenumber"
 
@@ -41,6 +42,12 @@ type ContactBusiness interface {
 	) (*models.Contact, error)
 	LinkToProfile(ctx context.Context, contact *models.Contact, profileID string) (*models.Contact, error)
 	RemoveContact(ctx context.Context, contactID, profileID string) (*models.Contact, error)
+	// RemoveContactKeepingOne unlinks the contact unless it is the profile's
+	// last one, safely against concurrent removals.
+	RemoveContactKeepingOne(ctx context.Context, contactID, profileID string) error
+	// SpendVerificationAttempt counts one check against the verification;
+	// false once the limit of checks has been reached.
+	SpendVerificationAttempt(ctx context.Context, verificationID string, limit int) (bool, error)
 	VerifyContact(
 		ctx context.Context,
 		contact *models.Contact,
@@ -263,6 +270,18 @@ func (cb *contactBusiness) RemoveContact(
 	return contact, nil
 }
 
+func (cb *contactBusiness) RemoveContactKeepingOne(ctx context.Context, contactID, profileID string) error {
+	return cb.contactRepository.DelinkKeepingOne(ctx, contactID, profileID)
+}
+
+func (cb *contactBusiness) SpendVerificationAttempt(
+	ctx context.Context,
+	verificationID string,
+	limit int,
+) (bool, error) {
+	return cb.verificationRepository.SpendAttempt(ctx, verificationID, limit)
+}
+
 func (cb *contactBusiness) GetVerification(
 	ctx context.Context,
 	verificationID string,
@@ -288,7 +307,7 @@ func (cb *contactBusiness) VerifyContact(
 	logger := util.Log(ctx).WithField("contact_id", contact.GetID())
 
 	if durationToExpiry == 0 {
-		durationToExpiry = time.Duration(cb.cfg.VerificationPinExpiryTimeInSec) * time.Second
+		durationToExpiry = cb.defaultVerificationExpiry(ctx)
 	}
 
 	expiryTime := time.Now().Add(durationToExpiry)
@@ -317,6 +336,22 @@ func (cb *contactBusiness) VerifyContact(
 
 	return verification, nil
 }
+
+// defaultVerificationExpiry is short for a code a person asked for, and the
+// configured default for platform services and in-process callers.
+func (cb *contactBusiness) defaultVerificationExpiry(ctx context.Context) time.Duration {
+	seconds := cb.cfg.VerificationPinExpiryTimeInSec
+	if security.ClaimsFromContext(ctx) != nil && !IsPlatformService(ctx) {
+		seconds = cb.cfg.VerificationSelfServiceExpiryInSec
+		if seconds <= 0 {
+			seconds = defaultSelfServiceExpirySeconds
+		}
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// defaultSelfServiceExpirySeconds applies when the configuration sets none.
+const defaultSelfServiceExpirySeconds = 900
 
 func (cb *contactBusiness) GetVerificationAttempts(
 	ctx context.Context,

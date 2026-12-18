@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,8 +30,10 @@ import (
 	"connectrpc.com/connect/v2/connectinprocess"
 	"github.com/antinvestor/common/audit"
 	"github.com/pitabwire/frame/v3"
+	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/frametests/definition"
 	"github.com/pitabwire/frame/v3/security"
+	"github.com/pitabwire/frame/v3/tenancy"
 	"github.com/pitabwire/util"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -40,6 +43,7 @@ import (
 	"github.com/antinvestor/service-profile/apps/default/config"
 	"github.com/antinvestor/service-profile/apps/default/service/authz"
 	"github.com/antinvestor/service-profile/apps/default/service/handlers"
+	"github.com/antinvestor/service-profile/apps/default/service/models"
 	"github.com/antinvestor/service-profile/apps/default/tests"
 )
 
@@ -757,5 +761,164 @@ func (s *ProfileChangeSuite) TestPlatformServiceChanges() {
 		assert.Equal(t, "Service Named", after.GetProperties().AsMap()["au_name"])
 		assert.Len(t, after.GetAddresses(), 1)
 		assert.Len(t, after.GetContacts(), 1)
+	})
+}
+
+// storedVerification reads a verification row whatever its tenancy.
+func (f *changeFixture) storedVerification(ctx context.Context, id string) *models.Verification {
+	f.t.Helper()
+	dbPool := f.svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+	v := &models.Verification{}
+	require.NoError(f.t, dbPool.DB(tenancy.WithSkipEnforcement(ctx), true).First(v, "id = ?", id).Error)
+	return v
+}
+
+// TestVerificationChecksAreLimited: after five checks against a verification
+// no code succeeds, whoever checks it, including checks made concurrently,
+// and the contact is not verified.
+func (s *ProfileChangeSuite) TestVerificationChecksAreLimited() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		sctx := f.as(ctx, f.service)
+		second := f.addVictimContact(ctx)
+		contactID := f.contactID(ctx, second)
+
+		sent, err := f.client.CreateContactVerification(sctx, &profilev1.CreateContactVerificationRequest{
+			Id: util.IDString(), ContactId: contactID, Code: "135790",
+		})
+		require.NoError(t, err)
+		f.waitForVerification(ctx, sent.GetId())
+
+		// waitForVerification spent one check; four more run concurrently.
+		var wg sync.WaitGroup
+		for range 4 {
+			wg.Go(func() {
+				_, _ = f.client.CheckVerification(f.as(ctx, f.service), &profilev1.CheckVerificationRequest{
+					Id: sent.GetId(), Code: "000000",
+				})
+			})
+		}
+		wg.Wait()
+
+		checked, err := f.client.CheckVerification(sctx, &profilev1.CheckVerificationRequest{
+			Id: sent.GetId(), Code: "135790",
+		})
+		require.NoError(t, err)
+		assert.False(t, checked.GetSuccess(), "the right code succeeded after the limit")
+		assert.Greater(t, checked.GetCheckAttempts(), int32(5))
+		assert.Equal(t, 5, f.storedVerification(ctx, sent.GetId()).Attempts)
+
+		time.Sleep(500 * time.Millisecond)
+		for _, c := range f.victimProfile(ctx).GetContacts() {
+			if c.GetId() == contactID {
+				assert.False(t, c.GetVerified(), "the contact was verified past the limit")
+			}
+		}
+	})
+}
+
+// TestSelfServiceCodesAreShortLived: a code a person asks for expires within
+// minutes, not the platform default.
+func (s *ProfileChangeSuite) TestSelfServiceCodesAreShortLived() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		added, err := f.client.AddContact(f.as(ctx, f.victim), &profilev1.AddContactRequest{
+			Id: f.victim.profileID, Contact: randomEmail("short"),
+		})
+		require.NoError(t, err)
+		require.NotEmpty(t, added.GetVerificationId())
+		f.waitForVerification(ctx, added.GetVerificationId())
+
+		lifetime := time.Until(f.storedVerification(ctx, added.GetVerificationId()).ExpiresAt)
+		assert.Positive(t, lifetime)
+		assert.LessOrEqual(t, lifetime, 15*time.Minute)
+	})
+}
+
+// TestCreateContactNeedsTheGrant: a platform service without contact_manage
+// in its partition cannot create contacts.
+func (s *ProfileChangeSuite) TestCreateContactNeedsTheGrant() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+
+		profileID := "bot-" + util.RandomAlphaNumericString(10)
+		path := f.homeTenant + "/" + f.homePart
+		require.NoError(t, f.svc.SecurityManager().GetAuthorizer(ctx).
+			WriteTuple(ctx, authz.BuildServiceAccessTuple(path, profileID)))
+		c := &security.AuthenticationClaims{
+			TenantID: f.homeTenant, PartitionID: f.homePart, ProfileID: profileID,
+			Roles: []string{security.ConstantSystemInternalRole},
+			Ext:   map[string]any{"service_account_id": util.IDString()},
+		}
+		c.Subject = profileID
+		ungranted := principal{token: f.register(c), profileID: profileID}
+
+		_, err := f.client.CreateContact(f.as(ctx, ungranted), &profilev1.CreateContactRequest{
+			Contact: randomEmail("ungranted"),
+		})
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+
+		_, err = f.client.CreateContact(f.as(ctx, f.service), &profilev1.CreateContactRequest{
+			Contact: randomEmail("granted"),
+		})
+		require.NoError(t, err)
+	})
+}
+
+// TestMergeIsForPlatformServices: a partner service account holding
+// profile_merge in the partition cannot merge.
+func (s *ProfileChangeSuite) TestMergeIsForPlatformServices() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		partner := f.addServiceAccount(ctx, f.homeTenant, f.homePart, "external")
+		f.grant(ctx, f.homeTenant, f.homePart, partner.profileID, authz.RoleService,
+			[]string{authz.PermissionProfilesMerge})
+
+		other, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("other"),
+		})
+		require.NoError(t, err)
+
+		_, err = f.client.Merge(f.as(ctx, partner), &profilev1.MergeRequest{
+			Id: other.GetData().GetId(), Mergeid: f.victim.profileID,
+		})
+		require.Error(t, err)
+		assert.Equal(t, connect.CodePermissionDenied, connect.CodeOf(err))
+		assert.Equal(t, f.victim.profileID, f.victimProfile(ctx).GetId(), "the victim was merged away")
+	})
+}
+
+// TestRemovingContactsKeepsOne: removing all of a profile's contacts at the
+// same time leaves one of them.
+func (s *ProfileChangeSuite) TestRemovingContactsKeepsOne() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+		for range 7 {
+			f.addVictimContact(ctx)
+		}
+
+		ids := make([]string, 0, len(f.victimContacts))
+		for _, d := range f.victimContacts {
+			ids = append(ids, f.contactID(ctx, d))
+		}
+		require.Len(t, ids, 8)
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for _, id := range ids {
+			wg.Go(func() {
+				<-start
+				_, _ = f.client.RemoveContact(f.as(ctx, f.victim), &profilev1.RemoveContactRequest{Id: id})
+			})
+		}
+		close(start)
+		wg.Wait()
+		assert.NotEmpty(t, f.victimProfile(ctx).GetContacts(), "concurrent removals left the profile without a contact")
 	})
 }

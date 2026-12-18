@@ -429,8 +429,12 @@ func (ps *ProfileServer) CreateContact(
 	ctx context.Context,
 	request *profilev1.CreateContactRequest,
 ) (*profilev1.CreateContactResponse, error) {
-	// People add contacts to their own profile with AddContact.
+	// Platform services only, under their contact_manage grant: people add
+	// contacts to their own profile with AddContact.
 	if err := authorizePlatformService(ctx); err != nil {
+		return nil, err
+	}
+	if err := ps.checkPermission(ctx, authz.PermissionContactsManage); err != nil {
 		return nil, err
 	}
 	createReq := request
