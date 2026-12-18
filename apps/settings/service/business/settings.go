@@ -74,7 +74,7 @@ func (nb *settingsBusiness) require(ctx context.Context, permission string) erro
 		errors.Is(err, authorizer.ErrInvalidSubject) ||
 		errors.Is(err, authorizer.ErrInvalidObject) {
 		return connect.NewError(connect.CodePermissionDenied,
-			fmt.Sprintf("%s is required for secret settings", permission))
+			fmt.Sprintf("%s is required for secret and protected settings", permission))
 	}
 	return connect.NewError(connect.CodeUnavailable, fmt.Sprintf("check %s: %v", permission, err))
 }
@@ -198,8 +198,8 @@ func (nb *settingsBusiness) Set(
 	}
 
 	secret := req.GetSecret() || (sVal != nil && sVal.Secret)
-	if secret {
-		if err = nb.requireSecretWrite(ctx); err != nil {
+	if secret || isProtected(ref, sRef) {
+		if err = nb.requireRestrictedWrite(ctx); err != nil {
 			return nil, err
 		}
 	}
@@ -285,12 +285,12 @@ func (nb *settingsBusiness) writeValue(
 	return nil
 }
 
-// requireSecretWrite allows storing, replacing or deleting a secret: the
-// caller needs setting_secret_manage (else PermissionDenied) and, being a
+// requireRestrictedWrite allows storing, replacing or deleting a secret or a
+// protected setting (see protectedSettings): the caller needs setting_secret_manage (else PermissionDenied) and, being a
 // person, a login from the last five minutes (else Unauthenticated "fresh
 // login required", which clients answer by re-authenticating and retrying).
 // Service accounts are exempt from the login check.
-func (nb *settingsBusiness) requireSecretWrite(ctx context.Context) error {
+func (nb *settingsBusiness) requireRestrictedWrite(ctx context.Context) error {
 	if err := nb.require(ctx, authz.PermissionSettingSecretManage); err != nil {
 		return err
 	}
@@ -305,15 +305,15 @@ func (nb *settingsBusiness) Delete(
 	if err != nil {
 		return nil, err
 	}
-	if sRef == nil {
-		return nil, connect.NewError(connect.CodeNotFound, "setting not found")
-	}
 
 	secret := sVal != nil && sVal.Secret
-	if secret {
-		if err = nb.requireSecretWrite(ctx); err != nil {
+	if secret || isProtected(req.GetKey(), sRef) {
+		if err = nb.requireRestrictedWrite(ctx); err != nil {
 			return nil, err
 		}
+	}
+	if sRef == nil {
+		return nil, connect.NewError(connect.CodeNotFound, "setting not found")
 	}
 
 	response := &settingsv1.SettingObject{Id: "", Key: sRef.ToAPI()}
