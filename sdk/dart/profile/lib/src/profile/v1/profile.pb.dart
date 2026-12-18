@@ -2242,6 +2242,171 @@ class ResolveAccountsResponse extends $pb.GeneratedMessage {
   $pb.PbList<AccountOwner> get data => $_getList(0);
 }
 
+/// EnsureBotProfileRequest names the bot profile a service account acts as.
+class EnsureBotProfileRequest extends $pb.GeneratedMessage {
+  factory EnsureBotProfileRequest({
+    $core.String? id,
+    $core.String? clientId,
+    $core.String? name,
+  }) {
+    final result = EnsureBotProfileRequest._();
+    if (id != null) result.id = id;
+    if (clientId != null) result.clientId = clientId;
+    if (name != null) result.name = name;
+    return result;
+  }
+
+  EnsureBotProfileRequest._();
+
+  factory EnsureBotProfileRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      EnsureBotProfileRequest()..mergeFromBuffer(data, registry);
+  factory EnsureBotProfileRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      EnsureBotProfileRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'EnsureBotProfileRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'profile.v1'),
+      createEmptyInstance: EnsureBotProfileRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'id')
+    ..aOS(2, _omitFieldNames ? '' : 'clientId')
+    ..aOS(3, _omitFieldNames ? '' : 'name')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EnsureBotProfileRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EnsureBotProfileRequest copyWith(
+          void Function(EnsureBotProfileRequest) updates) =>
+      super.copyWith((message) => updates(message as EnsureBotProfileRequest))
+          as EnsureBotProfileRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use EnsureBotProfileRequest() / EnsureBotProfileRequest.new instead')
+  static EnsureBotProfileRequest create() => EnsureBotProfileRequest._();
+  static $pb.GeneratedMessage $_createMessage() => EnsureBotProfileRequest._();
+  @$core.override
+  EnsureBotProfileRequest createEmptyInstance() => EnsureBotProfileRequest._();
+  @$core.pragma('dart2js:noInline')
+  static EnsureBotProfileRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<EnsureBotProfileRequest>(
+          EnsureBotProfileRequest.$_createMessage);
+  static EnsureBotProfileRequest? _defaultInstance;
+
+  /// The profile id tenancy holds for the service account: 20 to 40
+  /// lowercase letters and digits (an xid, or a longer generated id).
+  @$pb.TagNumber(1)
+  $core.String get id => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set id($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearId() => $_clearField(1);
+
+  /// The service account's OAuth client id.
+  @$pb.TagNumber(2)
+  $core.String get clientId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set clientId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasClientId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearClientId() => $_clearField(2);
+
+  /// The service account's name, used for the profile's name and handle.
+  @$pb.TagNumber(3)
+  $core.String get name => $_getSZ(2);
+  @$pb.TagNumber(3)
+  set name($core.String value) => $_setString(2, value);
+  @$pb.TagNumber(3)
+  $core.bool hasName() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearName() => $_clearField(3);
+}
+
+/// EnsureBotProfileResponse returns the bot profile.
+class EnsureBotProfileResponse extends $pb.GeneratedMessage {
+  factory EnsureBotProfileResponse({
+    ProfileObject? data,
+    $core.bool? created,
+  }) {
+    final result = EnsureBotProfileResponse._();
+    if (data != null) result.data = data;
+    if (created != null) result.created = created;
+    return result;
+  }
+
+  EnsureBotProfileResponse._();
+
+  factory EnsureBotProfileResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      EnsureBotProfileResponse()..mergeFromBuffer(data, registry);
+  factory EnsureBotProfileResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      EnsureBotProfileResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'EnsureBotProfileResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'profile.v1'),
+      createEmptyInstance: EnsureBotProfileResponse.$_createMessage)
+    ..aOM<ProfileObject>(1, _omitFieldNames ? '' : 'data',
+        subBuilder: ProfileObject.$_createMessage)
+    ..aOB(2, _omitFieldNames ? '' : 'created')
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EnsureBotProfileResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  EnsureBotProfileResponse copyWith(
+          void Function(EnsureBotProfileResponse) updates) =>
+      super.copyWith((message) => updates(message as EnsureBotProfileResponse))
+          as EnsureBotProfileResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use EnsureBotProfileResponse() / EnsureBotProfileResponse.new instead')
+  static EnsureBotProfileResponse create() => EnsureBotProfileResponse._();
+  static $pb.GeneratedMessage $_createMessage() => EnsureBotProfileResponse._();
+  @$core.override
+  EnsureBotProfileResponse createEmptyInstance() =>
+      EnsureBotProfileResponse._();
+  @$core.pragma('dart2js:noInline')
+  static EnsureBotProfileResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<EnsureBotProfileResponse>(
+          EnsureBotProfileResponse.$_createMessage);
+  static EnsureBotProfileResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  ProfileObject get data => $_getN(0);
+  @$pb.TagNumber(1)
+  set data(ProfileObject value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasData() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearData() => $_clearField(1);
+  @$pb.TagNumber(1)
+  ProfileObject ensureData() => $_ensure(0);
+
+  /// True when this call created the profile.
+  @$pb.TagNumber(2)
+  $core.bool get created => $_getBF(1);
+  @$pb.TagNumber(2)
+  set created($core.bool value) => $_setBool(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasCreated() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearCreated() => $_clearField(2);
+}
+
 /// The request message containing the information necessary to verify a contact
 class CreateContactVerificationRequest extends $pb.GeneratedMessage {
   factory CreateContactVerificationRequest({
@@ -2575,6 +2740,161 @@ class CheckVerificationResponse extends $pb.GeneratedMessage {
   $core.bool hasSuccess() => $_has(2);
   @$pb.TagNumber(3)
   void clearSuccess() => $_clearField(3);
+}
+
+/// ReclaimContactRequest names the contact and the checked verification that
+/// proves the caller's person controls it.
+class ReclaimContactRequest extends $pb.GeneratedMessage {
+  factory ReclaimContactRequest({
+    $core.String? contactId,
+    $core.String? verificationId,
+    $0.Struct? properties,
+  }) {
+    final result = ReclaimContactRequest._();
+    if (contactId != null) result.contactId = contactId;
+    if (verificationId != null) result.verificationId = verificationId;
+    if (properties != null) result.properties = properties;
+    return result;
+  }
+
+  ReclaimContactRequest._();
+
+  factory ReclaimContactRequest.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ReclaimContactRequest()..mergeFromBuffer(data, registry);
+  factory ReclaimContactRequest.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ReclaimContactRequest()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ReclaimContactRequest',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'profile.v1'),
+      createEmptyInstance: ReclaimContactRequest.$_createMessage)
+    ..aOS(1, _omitFieldNames ? '' : 'contactId')
+    ..aOS(2, _omitFieldNames ? '' : 'verificationId')
+    ..aOM<$0.Struct>(3, _omitFieldNames ? '' : 'properties',
+        subBuilder: $0.Struct.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ReclaimContactRequest clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ReclaimContactRequest copyWith(
+          void Function(ReclaimContactRequest) updates) =>
+      super.copyWith((message) => updates(message as ReclaimContactRequest))
+          as ReclaimContactRequest;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use ReclaimContactRequest() / ReclaimContactRequest.new instead')
+  static ReclaimContactRequest create() => ReclaimContactRequest._();
+  static $pb.GeneratedMessage $_createMessage() => ReclaimContactRequest._();
+  @$core.override
+  ReclaimContactRequest createEmptyInstance() => ReclaimContactRequest._();
+  @$core.pragma('dart2js:noInline')
+  static ReclaimContactRequest getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ReclaimContactRequest>(
+          ReclaimContactRequest.$_createMessage);
+  static ReclaimContactRequest? _defaultInstance;
+
+  /// The contact to reclaim.
+  @$pb.TagNumber(1)
+  $core.String get contactId => $_getSZ(0);
+  @$pb.TagNumber(1)
+  set contactId($core.String value) => $_setString(0, value);
+  @$pb.TagNumber(1)
+  $core.bool hasContactId() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearContactId() => $_clearField(1);
+
+  /// A verification of that contact, issued by the calling service and
+  /// checked successfully moments ago. Each verification reclaims once.
+  @$pb.TagNumber(2)
+  $core.String get verificationId => $_getSZ(1);
+  @$pb.TagNumber(2)
+  set verificationId($core.String value) => $_setString(1, value);
+  @$pb.TagNumber(2)
+  $core.bool hasVerificationId() => $_has(1);
+  @$pb.TagNumber(2)
+  void clearVerificationId() => $_clearField(2);
+
+  /// Properties for the new profile (for example src).
+  @$pb.TagNumber(3)
+  $0.Struct get properties => $_getN(2);
+  @$pb.TagNumber(3)
+  set properties($0.Struct value) => $_setField(3, value);
+  @$pb.TagNumber(3)
+  $core.bool hasProperties() => $_has(2);
+  @$pb.TagNumber(3)
+  void clearProperties() => $_clearField(3);
+  @$pb.TagNumber(3)
+  $0.Struct ensureProperties() => $_ensure(2);
+}
+
+/// ReclaimContactResponse is the profile the contact now belongs to.
+class ReclaimContactResponse extends $pb.GeneratedMessage {
+  factory ReclaimContactResponse({
+    ProfileObject? data,
+  }) {
+    final result = ReclaimContactResponse._();
+    if (data != null) result.data = data;
+    return result;
+  }
+
+  ReclaimContactResponse._();
+
+  factory ReclaimContactResponse.fromBuffer($core.List<$core.int> data,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ReclaimContactResponse()..mergeFromBuffer(data, registry);
+  factory ReclaimContactResponse.fromJson($core.String json,
+          [$pb.ExtensionRegistry registry = $pb.ExtensionRegistry.EMPTY]) =>
+      ReclaimContactResponse()..mergeFromJson(json, registry);
+
+  static final $pb.BuilderInfo _i = $pb.BuilderInfo(
+      _omitMessageNames ? '' : 'ReclaimContactResponse',
+      package: const $pb.PackageName(_omitMessageNames ? '' : 'profile.v1'),
+      createEmptyInstance: ReclaimContactResponse.$_createMessage)
+    ..aOM<ProfileObject>(1, _omitFieldNames ? '' : 'data',
+        subBuilder: ProfileObject.$_createMessage)
+    ..hasRequiredFields = false;
+
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ReclaimContactResponse clone() => deepCopy();
+  @$core.Deprecated('See https://github.com/google/protobuf.dart/issues/998.')
+  ReclaimContactResponse copyWith(
+          void Function(ReclaimContactResponse) updates) =>
+      super.copyWith((message) => updates(message as ReclaimContactResponse))
+          as ReclaimContactResponse;
+
+  @$core.override
+  $pb.BuilderInfo get info_ => _i;
+
+  @$core.pragma('dart2js:noInline')
+  @$core.Deprecated(
+      'Use ReclaimContactResponse() / ReclaimContactResponse.new instead')
+  static ReclaimContactResponse create() => ReclaimContactResponse._();
+  static $pb.GeneratedMessage $_createMessage() => ReclaimContactResponse._();
+  @$core.override
+  ReclaimContactResponse createEmptyInstance() => ReclaimContactResponse._();
+  @$core.pragma('dart2js:noInline')
+  static ReclaimContactResponse getDefault() => _defaultInstance ??=
+      $pb.GeneratedMessage.$_defaultFor<ReclaimContactResponse>(
+          ReclaimContactResponse.$_createMessage);
+  static ReclaimContactResponse? _defaultInstance;
+
+  @$pb.TagNumber(1)
+  ProfileObject get data => $_getN(0);
+  @$pb.TagNumber(1)
+  set data(ProfileObject value) => $_setField(1, value);
+  @$pb.TagNumber(1)
+  $core.bool hasData() => $_has(0);
+  @$pb.TagNumber(1)
+  void clearData() => $_clearField(1);
+  @$pb.TagNumber(1)
+  ProfileObject ensureData() => $_ensure(0);
 }
 
 /// The request message containing the information necessary to remove a contact
@@ -4570,6 +4890,20 @@ class ProfileServiceApi {
       _client.invoke<CheckVerificationResponse>(ctx, 'ProfileService',
           'CheckVerification', request, CheckVerificationResponse());
 
+  /// ReclaimContact gives a contact back to the person who has just proven
+  /// they control it, when its link to a profile was made before link
+  /// sources were recorded and never proven. When the profile was created
+  /// with the contact, or holds no other contact, the link is confirmed in
+  /// place. Otherwise the contact was added later: it moves to a new profile
+  /// for that person, and the profile it left is told through its other
+  /// contacts. Either way the change is recorded as a
+  /// profile.contact_reclaimed fact. Platform services only (the sign-in
+  /// service, after a code it issued was checked).
+  $async.Future<ReclaimContactResponse> reclaimContact(
+          $pb.ClientContext? ctx, ReclaimContactRequest request) =>
+      _client.invoke<ReclaimContactResponse>(ctx, 'ProfileService',
+          'ReclaimContact', request, ReclaimContactResponse());
+
   /// RemoveContact removes a contact from a profile.
   $async.Future<RemoveContactResponse> removeContact(
           $pb.ClientContext? ctx, RemoveContactRequest request) =>
@@ -4637,6 +4971,16 @@ class ProfileServiceApi {
           $pb.ClientContext? ctx, ResolveAccountsRequest request) =>
       _client.invoke<ResolveAccountsResponse>(ctx, 'ProfileService',
           'ResolveAccounts', request, ResolveAccountsResponse());
+
+  /// EnsureBotProfile creates the bot profile a service account acts as,
+  /// under the profile id tenancy holds for the account, and returns the
+  /// existing one when it is already there. An id held by a profile that is
+  /// not a bot is refused. Tenancy calls it from its client sync, so every
+  /// service account has its bot profile without a migration.
+  $async.Future<EnsureBotProfileResponse> ensureBotProfile(
+          $pb.ClientContext? ctx, EnsureBotProfileRequest request) =>
+      _client.invoke<EnsureBotProfileResponse>(ctx, 'ProfileService',
+          'EnsureBotProfile', request, EnsureBotProfileResponse());
 }
 
 const $core.bool _omitFieldNames =
