@@ -26,6 +26,10 @@ const (
 	// bound to no role, not even the service role: only tenancy's service
 	// account is granted it, by name.
 	PermissionBotProfileEnsure = "bot_profile_ensure"
+	// PermissionContactReclaim gives a never-proven contact to the person
+	// who has just proven it. It is bound to no role, not even the service
+	// role: only the sign-in service's account is granted it, by name.
+	PermissionContactReclaim = "contact_reclaim"
 )
 
 const (

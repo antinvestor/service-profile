@@ -23,6 +23,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/data"
+	"github.com/pitabwire/frame/v3/security"
 	"github.com/pitabwire/frame/v3/tenancy"
 	"github.com/pitabwire/util"
 
@@ -35,10 +36,15 @@ import (
 // been checked.
 const ReclaimWindow = 10 * time.Minute
 
-// ErrNotReclaimable answers every refused reclaim alike, so the answer does
-// not tell why.
+// ErrNotReclaimable answers every reclaim refused for its verification or
+// link alike, so the answer does not tell why.
 var ErrNotReclaimable = connect.NewError(
 	connect.CodeFailedPrecondition, "the contact cannot be reclaimed with this verification")
+
+// ErrReclaimNeedsSupport refuses a reclaim that nothing proves either way:
+// the contact stays as it is until support resolves it.
+var ErrReclaimNeedsSupport = connect.NewError(
+	connect.CodeFailedPrecondition, "the contact cannot be given back automatically; contact support")
 
 // reclaimContext reaches the contact and the profile it is linked to in
 // whatever partition they are stored.
@@ -51,10 +57,11 @@ func reclaimContext(ctx context.Context) context.Context {
 }
 
 // ReclaimContact gives a legacy-linked contact to the person who has just
-// checked a code a platform service sent to it. The person keeps the profile
-// when it was created with the contact or holds no other contact; otherwise
-// the contact moves to a new profile for them and the profile it left is
-// told through its other contacts.
+// checked a code the calling service sent to it. It acts only on proof of
+// the profile's sign-up contact: the person keeps the profile when the
+// contact provably created it, and the contact moves to a new profile for
+// them when another contact provably did; the profile it left is told
+// through its other contacts. Anything else is refused for support.
 func (pb *profileBusiness) ReclaimContact(
 	ctx context.Context,
 	contactID, verificationID string,
@@ -74,10 +81,20 @@ func (pb *profileBusiness) ReclaimContact(
 	}
 	fromProfileID := contact.ProfileID
 
-	keep, err := pb.contactBusiness.KeepsLegacyLink(globalCtx, contactID, fromProfileID)
+	outcome, err := pb.contactBusiness.ReclaimOutcome(globalCtx, contactID, fromProfileID)
 	if err != nil {
 		return nil, reclaimErr(err)
 	}
+	logger := util.Log(ctx).WithFields(map[string]any{
+		"contact_id":      contactID,
+		"from_profile_id": fromProfileID,
+		"verification_id": verificationID,
+	})
+	if outcome == repository.ReclaimNeedsSupport {
+		logger.Info("audit: a proven legacy contact link was left for support")
+		return nil, ErrReclaimNeedsSupport
+	}
+	keep := outcome == repository.ReclaimKeep
 
 	// The verification is spent before anything changes: of concurrent
 	// reclaims with it, one goes on.
@@ -88,12 +105,6 @@ func (pb *profileBusiness) ReclaimContact(
 	if !spent {
 		return nil, ErrNotReclaimable
 	}
-
-	logger := util.Log(ctx).WithFields(map[string]any{
-		"contact_id":      contactID,
-		"from_profile_id": fromProfileID,
-		"verification_id": verificationID,
-	})
 
 	if keep {
 		fact := ContactReclaimedFact(ctx, contactID, fromProfileID, fromProfileID, verificationID)
@@ -148,7 +159,7 @@ func (pb *profileBusiness) reclaimTarget(
 		}
 		return nil, err
 	}
-	if !reclaimableBy(verification, contactID, time.Now()) {
+	if !reclaimableBy(verification, contactID, callerSubject(ctx), time.Now()) {
 		return nil, ErrNotReclaimable
 	}
 	contact, err := pb.contactBusiness.GetByID(globalCtx, contactID)
@@ -164,16 +175,27 @@ func (pb *profileBusiness) reclaimTarget(
 	return contact, nil
 }
 
-// reclaimableBy reports whether verification can reclaim contactID now: it
-// is for that contact, a platform service issued it, its code was checked
-// within ReclaimWindow and after checks became proof, and it was never
-// spent.
-func reclaimableBy(v *models.Verification, contactID string, now time.Time) bool {
+// reclaimableBy reports whether verification can reclaim contactID for
+// caller now: it is for that contact, caller is the platform service account
+// that issued it, its code was checked within ReclaimWindow and after checks
+// became proof, and it was never spent.
+func reclaimableBy(v *models.Verification, contactID, caller string, now time.Time) bool {
 	return v.ContactID == contactID &&
 		v.RequestedBy == "" &&
+		caller != "" && v.IssuedBy == caller &&
 		v.ReclaimedAt == nil &&
 		!v.VerifiedAt.Before(repository.VerificationTrustedSince) &&
 		now.Sub(v.VerifiedAt) <= ReclaimWindow
+}
+
+// callerSubject is the calling account's profile id.
+func callerSubject(ctx context.Context) string {
+	claims := security.ClaimsFromContext(ctx)
+	if claims == nil {
+		return ""
+	}
+	subject, _ := claims.GetSubject()
+	return subject
 }
 
 func reclaimErr(err error) error {

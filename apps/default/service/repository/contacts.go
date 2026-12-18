@@ -208,73 +208,121 @@ WHERE `+linkedUnknown+` AND ? <> '' AND EXISTS (
 	return out, nil
 }
 
-// keepsLegacyLink reports, inside tx, whether the person who proves
-// contactID keeps profileID: the contact is its only contact, or the profile
-// was created with it. ErrContactNotLinked reports that contactID is not a
-// legacy link of profileID.
-func keepsLegacyLink(tx *gorm.DB, contactID, profileID string) (bool, error) {
+// ReclaimOutcome is what proving a legacy-linked contact does to its link.
+type ReclaimOutcome int
+
+const (
+	// ReclaimNeedsSupport means nothing proves who the contact belongs to, so
+	// it is left as it is for support to resolve.
+	ReclaimNeedsSupport ReclaimOutcome = iota
+	// ReclaimKeep means the profile was provably created with the contact; the
+	// link is confirmed in place.
+	ReclaimKeep
+	// ReclaimMove means the profile was provably created with another contact,
+	// so this one was added later; it moves to the person who proved it.
+	ReclaimMove
+)
+
+// CreationCodeBefore bounds how long before a profile's creation the code
+// of its sign-up contact was checked. CreatedAtPrecision allows for the
+// profile's created_at, which comes from its id and keeps whole seconds
+// only, so a code checked within that second still precedes it.
+const (
+	CreationCodeBefore = 15 * time.Minute
+	CreatedAtPrecision = time.Second
+)
+
+// reclaimOutcome decides, inside tx, what proving contactID, a legacy link
+// of profileID, does. It acts only on proof of the profile's sign-up
+// contact (see creationContacts): the contact is it, or another contact
+// is. A profile's having a single contact proves nothing, because a removed
+// contact leaves no record of the profile it left. ErrContactNotLinked
+// reports that contactID is not a legacy link of profileID.
+func reclaimOutcome(tx *gorm.DB, contactID, profileID, signInService string) (ReclaimOutcome, error) {
 	var legacy int64
 	if err := tx.Table("contacts").
 		Where("id = ? AND profile_id = ? AND link_source = ? AND deleted_at IS NULL",
 			contactID, profileID, models.ContactLinkedBeforeSources).
 		Count(&legacy).Error; err != nil {
-		return false, err
+		return ReclaimNeedsSupport, err
 	}
 	if legacy != 1 {
-		return false, ErrContactNotLinked
+		return ReclaimNeedsSupport, ErrContactNotLinked
 	}
-	var linked int64
-	if err := tx.Table("contacts").Where("profile_id = ? AND deleted_at IS NULL", profileID).
-		Count(&linked).Error; err != nil {
-		return false, err
+	created, err := creationContacts(tx, profileID, signInService)
+	if err != nil || len(created) != 1 {
+		return ReclaimNeedsSupport, err
 	}
-	if linked <= 1 {
-		return true, nil
+	if created[0] == contactID {
+		return ReclaimKeep, nil
 	}
-	return createdWith(tx, contactID, profileID)
+	return ReclaimMove, nil
 }
 
-// CreationCodeBefore and CreationCodeAfter bound when the code of a
-// profile's sign-up contact was checked, around the profile's creation.
-const (
-	CreationCodeBefore = 15 * time.Minute
-	CreationCodeAfter  = 2 * time.Minute
-)
-
-// createdWith reports whether the profile was created with the contact: a
-// code sent to the contact was checked just before the profile was created,
-// as a sign-up by code does, and the code was issued before the profile
-// existed. Only server-written times are used: the profile's created_at
-// (from its random id) and the code's issued_at and verified_at. A
-// contact's own created_at derives from its deterministic id and says
-// nothing.
-func createdWith(tx *gorm.DB, contactID, profileID string) (bool, error) {
-	var profileCreated []time.Time
-	if err := tx.Table("profiles").Where("id = ?", profileID).Pluck("created_at", &profileCreated).Error; err != nil {
-		return false, err
+// creationContacts lists the profile's linked contacts that provably
+// created it at sign-up. That needs all of:
+//   - the sign-in service created the profile (created_by is stamped by the
+//     server from the caller's token) and recorded how in src, which was
+//     never changed afterwards;
+//   - a code issued for the contact while it belonged to no profile (a
+//     sign-up code: profile_id is empty) was checked in the CreationCodeBefore
+//     before the profile was created, and issued before it;
+//   - the sign-in service created no other profile between that check and
+//     this profile: a sign-up creates its profile right after the check, so
+//     a code another profile followed signed up that one.
+//
+// Only server-written values are used. A contact's own created_at derives
+// from its deterministic id and says nothing.
+func creationContacts(tx *gorm.DB, profileID, signInService string) ([]string, error) {
+	if signInService == "" {
+		return nil, nil
 	}
-	if len(profileCreated) != 1 {
-		return false, nil
+	var profiles []struct {
+		CreatedAt time.Time
 	}
-	at := profileCreated[0]
-	var checked int64
-	err := tx.Table("verifications").
-		Where("contact_id = ? AND deleted_at IS NULL AND verified_at BETWEEN ? AND ?",
-			contactID, at.Add(-CreationCodeBefore), at.Add(CreationCodeAfter)).
-		// A code issued after the profile existed is no sign-up code.
-		// Codes from before issue times were recorded have none.
-		Where("issued_at IS NULL OR issued_at <= ?", at).
-		Count(&checked).Error
-	return checked > 0, err
+	if err := tx.Table("profiles").Select("created_at").
+		Where("id = ? AND deleted_at IS NULL AND created_by = ?", profileID, signInService).
+		Where("coalesce(properties->>'src', '') <> ''").
+		Where("NOT EXISTS (SELECT 1 FROM property_entries pe WHERE pe.profile_id = profiles.id AND pe.key = 'src')").
+		Find(&profiles).Error; err != nil {
+		return nil, err
+	}
+	if len(profiles) != 1 {
+		return nil, nil
+	}
+	at := profiles[0].CreatedAt
+	var ids []string
+	err := tx.Table("contacts").
+		Where("contacts.profile_id = ? AND contacts.deleted_at IS NULL", profileID).
+		Where(`EXISTS (
+  SELECT 1 FROM verifications v
+  WHERE v.contact_id = contacts.id AND v.deleted_at IS NULL
+    AND coalesce(v.profile_id, '') = ''
+    AND v.verified_at >= ? AND v.verified_at < ?
+    AND (v.issued_at IS NULL OR v.issued_at < ?)
+    AND NOT EXISTS (
+      SELECT 1 FROM profiles o
+      WHERE o.created_by = ? AND o.id <> ?
+        AND o.created_at + interval '1 second' > v.verified_at AND o.created_at < ?))`,
+			at.Add(-CreationCodeBefore), at.Add(CreatedAtPrecision), at.Add(CreatedAtPrecision),
+			signInService, profileID, at).
+		Order("contacts.id").
+		Pluck("contacts.id", &ids).Error
+	return ids, err
 }
 
-func (cr *contactRepository) KeepsLegacyLink(ctx context.Context, contactID, profileID string) (bool, error) {
-	return keepsLegacyLink(cr.Pool().DB(ctx, false), contactID, profileID)
+// ReclaimOutcome decides what proving contactID, a legacy link of
+// profileID, does.
+func (cr *contactRepository) ReclaimOutcome(
+	ctx context.Context,
+	contactID, profileID, signInService string,
+) (ReclaimOutcome, error) {
+	return reclaimOutcome(cr.Pool().DB(ctx, false), contactID, profileID, signInService)
 }
 
 func (cr *contactRepository) ReclaimLegacyLink(
 	ctx context.Context,
-	contactID, fromProfileID, toProfileID, verificationID string,
+	contactID, fromProfileID, toProfileID, verificationID, signInService string,
 	fact *outbox.Event,
 ) error {
 	return cr.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
@@ -296,11 +344,15 @@ func (cr *contactRepository) ReclaimLegacyLink(
 		if res.RowsAffected != 1 {
 			return ErrProfileChanged
 		}
-		keep, err := keepsLegacyLink(tx, contactID, fromProfileID)
+		outcome, err := reclaimOutcome(tx, contactID, fromProfileID, signInService)
 		if err != nil {
 			return err
 		}
-		if keep != (toProfileID == fromProfileID) {
+		want := ReclaimMove
+		if toProfileID == fromProfileID {
+			want = ReclaimKeep
+		}
+		if outcome != want {
 			return ErrProfileChanged
 		}
 		res = tx.Table("contacts").

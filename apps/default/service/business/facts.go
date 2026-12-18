@@ -101,7 +101,9 @@ func AccountsMergedFact(
 // given to the person who checked a code sent to it. It is staged in the
 // transaction that writes the contact's new link, so there is one fact per
 // change. from_profile_id and to_profile_id are equal when the link was
-// confirmed in place; support reverses a move from them.
+// confirmed in place. Support reverses a move from them: the contact goes
+// back to from_profile_id here, and the sign-in service's login record for
+// the contact (Login.ProfileID) is set back to from_profile_id too.
 const FactContactReclaimed = "profile.contact_reclaimed"
 
 // ContactReclaimedFact builds the profile.contact_reclaimed fact.

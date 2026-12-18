@@ -93,20 +93,22 @@ type ContactRepository interface {
 	// signInServiceProfileID is the sign-in service's profile, the only
 	// creator whose provider profiles count as linked by a service.
 	BackfillLinkSources(ctx context.Context, signInServiceProfileID string) (LinkSourceBackfill, error)
-	// KeepsLegacyLink reports whether the person who proves contactID, a
-	// legacy link of profileID, keeps that profile: it is the profile's only
-	// contact, or the profile was created with it (a code sent to it was
-	// checked just before the profile was created). ErrContactNotLinked
-	// reports that contactID is not a legacy link of profileID.
-	KeepsLegacyLink(ctx context.Context, contactID, profileID string) (bool, error)
+	// ReclaimOutcome decides what proving contactID, a legacy link of
+	// profileID, does: keep it, move it, or leave it for support. Only
+	// proof of the profile's sign-up contact decides; signInService is the
+	// sign-in service's profile, the only creator whose sign-ups count.
+	// ErrContactNotLinked reports that contactID is not a legacy link of
+	// profileID.
+	ReclaimOutcome(ctx context.Context, contactID, profileID, signInService string) (ReclaimOutcome, error)
 	// ReclaimLegacyLink links contactID, a legacy link of fromProfileID, as
 	// proven by verificationID to toProfileID (equal to fromProfileID when
 	// the link is confirmed in place) and stages fact, in one transaction
-	// that claims fromProfileID. ErrContactNotLinked or ErrProfileChanged
-	// report that the contact or profile changed meanwhile.
+	// that claims fromProfileID and decides the outcome again.
+	// ErrContactNotLinked or ErrProfileChanged report that the contact or
+	// profile changed meanwhile.
 	ReclaimLegacyLink(
 		ctx context.Context,
-		contactID, fromProfileID, toProfileID, verificationID string,
+		contactID, fromProfileID, toProfileID, verificationID, signInService string,
 		fact *outbox.Event,
 	) error
 }
