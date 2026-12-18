@@ -200,9 +200,17 @@ func (nb *settingsBusiness) Set(
 		return nil, err
 	}
 
-	secret := req.GetSecret() || (sVal != nil && sVal.Secret) || isSensitive(ref, sRef)
+	sensitive := isSensitive(ref, sRef)
+	secret := req.GetSecret() || (sVal != nil && sVal.Secret) || sensitive
 	if secret || isProtected(ref, sRef) {
 		if err = nb.requireRestrictedWrite(ctx); err != nil {
+			return nil, err
+		}
+	}
+	// The lookup above lets a key with empty fields match a fuller one. A
+	// credential is only ever written to the setting its key names.
+	if sensitive && sRef != nil && !sameKey(ref, sRef) {
+		if sRef, sVal, err = nb.load(ctx, ref, true); err != nil {
 			return nil, err
 		}
 	}
@@ -325,7 +333,8 @@ func (nb *settingsBusiness) Delete(
 		response = toAPI(sRef, sVal)
 	}
 	entry := auditEntry(ctx, models.AuditActionDelete, sRef, secret, fingerprintOf(sRef, sVal), "")
-	if err = nb.valRepo.DeleteAudited(ctx, sVal, sRef, entry); err != nil {
+	// Deleting keeps the row, so a credential in plain text goes with it.
+	if err = nb.valRepo.DeleteAudited(ctx, sVal, sRef, entry, secret); err != nil {
 		return nil, fmt.Errorf("delete setting: %w", err)
 	}
 	return &settingsv1.DeleteResponse{Data: response}, nil

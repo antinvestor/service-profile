@@ -25,12 +25,14 @@ type SettingValRepository interface {
 	// row, in one transaction.
 	UpdateAudited(ctx context.Context, val *models.SettingVal, audit *models.SettingAudit) error
 	// DeleteAudited deletes val (when not nil), its reference and writes the
-	// audit row in one transaction.
+	// audit row in one transaction. Deleted rows are kept; clearValue blanks
+	// the plain-text value val still holds first.
 	DeleteAudited(
 		ctx context.Context,
 		val *models.SettingVal,
 		ref *models.SettingRef,
 		audit *models.SettingAudit,
+		clearValue bool,
 	) error
 	// ListPlaintextByRefs returns the values of refs that are not secret yet.
 	ListPlaintextByRefs(ctx context.Context, refs ...string) ([]*models.SettingVal, error)
@@ -38,6 +40,13 @@ type SettingValRepository interface {
 	// one transaction, if val is still at the version that was read. It
 	// reports whether the row was updated.
 	SealInPlace(ctx context.Context, val *models.SettingVal, audit *models.SettingAudit) (bool, error)
+	// ListDeletedPlaintextByRefs returns the values of refs that were deleted
+	// while they still held plain text.
+	ListDeletedPlaintextByRefs(ctx context.Context, refs ...string) ([]*models.SettingVal, error)
+	// ClearDeleted blanks the plain text of a deleted value and writes the
+	// audit row in one transaction. It never touches a value that is not
+	// deleted, and reports whether it cleared one.
+	ClearDeleted(ctx context.Context, id string, audit *models.SettingAudit) (bool, error)
 }
 
 // ErrSettingValVersionConflict reports that a setting value was modified
@@ -165,8 +174,15 @@ func (repo *settingValRepository) DeleteAudited(
 	val *models.SettingVal,
 	ref *models.SettingRef,
 	audit *models.SettingAudit,
+	clearValue bool,
 ) error {
 	return repo.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		if val != nil && clearValue {
+			if err := tx.Model(&models.SettingVal{}).Where("id = ?", val.GetID()).
+				UpdateColumn("detail", "").Error; err != nil {
+				return err
+			}
+		}
 		if val != nil {
 			if err := tx.Where("id = ?", val.GetID()).Delete(&models.SettingVal{}).Error; err != nil {
 				return err
@@ -177,4 +193,46 @@ func (repo *settingValRepository) DeleteAudited(
 		}
 		return tx.Create(audit).Error
 	})
+}
+
+func (repo *settingValRepository) ListDeletedPlaintextByRefs(
+	ctx context.Context,
+	refs ...string,
+) ([]*models.SettingVal, error) {
+	if len(refs) == 0 {
+		return nil, nil
+	}
+	var vals []*models.SettingVal
+	err := repo.Pool().DB(ctx, false).Unscoped().
+		Where("ref IN ? AND deleted_at IS NOT NULL AND detail <> ?", refs, "").
+		Order("id").Find(&vals).Error
+	if err != nil {
+		return nil, err
+	}
+	return vals, nil
+}
+
+func (repo *settingValRepository) ClearDeleted(
+	ctx context.Context,
+	id string,
+	audit *models.SettingAudit,
+) (bool, error) {
+	cleared := false
+	err := repo.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		result := tx.Unscoped().Model(&models.SettingVal{}).
+			Where("id = ? AND deleted_at IS NOT NULL AND detail <> ?", id, "").
+			UpdateColumn("detail", "")
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return nil
+		}
+		cleared = true
+		return tx.Create(audit).Error
+	})
+	if err != nil {
+		return false, err
+	}
+	return cleared, nil
 }

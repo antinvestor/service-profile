@@ -246,7 +246,8 @@ func (ts *SettingsTestSuite) TestSecret_KeyRotation() {
 
 		migrator := business.NewSecretMigrator(
 			repository.NewReferenceRepository(ctx, dbPool, svc.WorkManager()),
-			ts.valRepo(ctx, svc), ts.NewBox(ctx, svc, rotated), business.SensitiveSettings())
+			ts.valRepo(ctx, svc), repository.NewSettingAuditRepository(ctx, dbPool, svc.WorkManager()),
+			ts.NewBox(ctx, svc, rotated), business.SensitiveSettings())
 		result, err := migrator.Run(ctx)
 		require.NoError(t, err)
 		require.Equal(t, 1, result.KeysRewrapped)
@@ -530,7 +531,8 @@ func (ts *SettingsTestSuite) TestSecretMigration_SealsKnownCredentialsIdempotent
 		dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
 		migrator := business.NewSecretMigrator(
 			repository.NewReferenceRepository(ctx, dbPool, svc.WorkManager()),
-			ts.valRepo(ctx, svc), ts.NewBox(ctx, svc, ring), business.SensitiveSettings())
+			ts.valRepo(ctx, svc), repository.NewSettingAuditRepository(ctx, dbPool, svc.WorkManager()),
+			ts.NewBox(ctx, svc, ring), business.SensitiveSettings())
 
 		first, err := migrator.Run(ctx)
 		require.NoError(t, err)
@@ -690,13 +692,14 @@ func (ts *SettingsTestSuite) TestAudit_FailedAuditLeavesNoChange() {
 		require.Equal(t, "v1", after.Detail, "the unaudited update was rolled back")
 		require.Equal(t, uint(1), after.GetVersion())
 
-		require.Error(t, valRepo.DeleteAudited(caller, after, ref, badAudit()))
-		_, err = valRepo.GetByID(caller, val.GetID())
+		require.Error(t, valRepo.DeleteAudited(caller, after, ref, badAudit(), true))
+		after, err = valRepo.GetByID(caller, val.GetID())
 		require.NoError(t, err, "the unaudited delete was rolled back")
+		require.Equal(t, "v1", after.Detail, "and so was clearing its value")
 		_, err = refRepo.GetByID(caller, ref.GetID())
 		require.NoError(t, err)
 
-		require.NoError(t, valRepo.DeleteAudited(caller, after, ref, goodAudit(models.AuditActionDelete)))
+		require.NoError(t, valRepo.DeleteAudited(caller, after, ref, goodAudit(models.AuditActionDelete), false))
 		_, err = valRepo.GetByID(caller, val.GetID())
 		require.Error(t, err, "an audited delete removes the value")
 	})

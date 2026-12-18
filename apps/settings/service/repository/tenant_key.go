@@ -20,6 +20,8 @@ type TenantKeyRepository interface {
 	Rewrap(ctx context.Context, key *models.TenantKey) (bool, error)
 	// ListNotWrappedBy returns up to limit keys wrapped by a KEK other than kekID.
 	ListNotWrappedBy(ctx context.Context, kekID string, limit int) ([]*models.TenantKey, error)
+	// ListWrappedBy returns up to limit keys wrapped by KEK kekID.
+	ListWrappedBy(ctx context.Context, kekID string, limit int) ([]*models.TenantKey, error)
 }
 
 type tenantKeyRepository struct {
@@ -58,6 +60,19 @@ func (repo *tenantKeyRepository) ListNotWrappedBy(
 ) ([]*models.TenantKey, error) {
 	var keys []*models.TenantKey
 	err := repo.Pool().DB(ctx, true).Where("kek_id <> ?", kekID).Order("id").Limit(limit).Find(&keys).Error
+	if err != nil {
+		return nil, err
+	}
+	return keys, nil
+}
+
+func (repo *tenantKeyRepository) ListWrappedBy(
+	ctx context.Context,
+	kekID string,
+	limit int,
+) ([]*models.TenantKey, error) {
+	var keys []*models.TenantKey
+	err := repo.Pool().DB(ctx, false).Where("kek_id = ?", kekID).Order("id").Limit(limit).Find(&keys).Error
 	if err != nil {
 		return nil, err
 	}

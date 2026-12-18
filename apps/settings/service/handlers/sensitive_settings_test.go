@@ -15,48 +15,89 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/antinvestor/service-profile/apps/settings/service/authz"
+	"github.com/antinvestor/service-profile/apps/settings/service/business"
 	"github.com/antinvestor/service-profile/apps/settings/service/models"
 	"github.com/antinvestor/service-profile/apps/settings/service/repository"
 )
 
 const credential = `{"key":"do_not_leak"}`
 
-// sensitiveKeys are credentials as their writers and readers address them.
-func sensitiveKeys() map[string]*settingsv1.Setting {
-	keys := map[string]*settingsv1.Setting{
-		"whatsapp connection": {
-			Name: "route-1", Object: "WhatsApp", ObjectId: "notification.whatsapp", Module: "WhatsApp",
-		},
-		"paysafe connection": {
-			Name: "tenant:t1", Object: "Paysafe", ObjectId: "Default", Module: "Paysafe",
-		},
-		"paysafe connection of a partition": {
-			Name: "tenant:t1/partition:p1", Object: "Paysafe", ObjectId: "Default", Module: "Paysafe",
-		},
-		"dodo connection": {
-			Name: "tenant:t1/partition:p1", Object: "dodo", ObjectId: "dodo", Module: "dodo",
-		},
-		"without object": {
-			Name: "tenant:t2", Module: "Paysafe",
-		},
-		"another object id": {
-			Name: "tenant:t3", Object: "Paysafe", ObjectId: "other", Module: "Paysafe",
-		},
-		"another language": {
-			Name: "tenant:t4", Object: "Paysafe", ObjectId: "Default", Module: "Paysafe", Lang: "fr",
-		},
-		"another letter case": {
-			Name: "tenant:t5", Object: "paysafe", ObjectId: "default", Module: "PAYSAFE",
-		},
+// connection is how an integration addresses a provider connection: its
+// integration name as module and object, the connection as name.
+func connection(integration, objectID string) *settingsv1.Setting {
+	return &settingsv1.Setting{
+		Name: "tenant:t1/partition:p1", Object: integration, ObjectId: objectID, Module: integration,
 	}
-	for _, object := range []string{
-		"smtp_password", "whatsapp_app_secret", "whatsapp_verify_token", "whatsapp_access_token",
-	} {
-		keys["channel "+object] = &settingsv1.Setting{
-			Name: "notification", Object: object, ObjectId: "default", Module: "notification",
-		}
+}
+
+func channelCredential(object string) *settingsv1.Setting {
+	return &settingsv1.Setting{
+		Name: "notification", Object: object, ObjectId: "default", Module: "notification",
+	}
+}
+
+// consumerKeys are the credentials' addresses, taken from the code that reads
+// or writes them: service-payment and service-notification
+// apps/integrations/*/config (SETTINGS_INTEGRATION_NAME and _ID, removed
+// integrations included) and the admin's notification channel step.
+func consumerKeys() map[string]*settingsv1.Setting {
+	return map[string]*settingsv1.Setting{
+		"airtel":                connection("Airtel", "Default"),
+		"dodo":                  connection("dodo", "dodo"),
+		"fincra":                connection("Fincra", "Default"),
+		"flutterwave":           connection("flutterwave", "flutterwave"),
+		"jenga":                 connection("Jenga", "Default"),
+		"mpesa":                 connection("Mpesa", "Default"),
+		"mtn":                   connection("MtnMomo", "Default"),
+		"paddle":                connection("Paddle", "Default"),
+		"pawapay":               connection("Pawapay", "Default"),
+		"paysafe":               connection("Paysafe", "Default"),
+		"polar":                 connection("polar", "polar"),
+		"stripe":                connection("stripe", "stripe"),
+		"yellowcard":            connection("Yellowcard", "Default"),
+		"africastalking":        connection("Africastalking", "Default"),
+		"emailsmtp":             connection("Email SMTP", "notification.emailsmtp"),
+		"whatsapp":              connection("WhatsApp", "notification.whatsapp"),
+		"smtp password":         channelCredential("smtp_password"),
+		"whatsapp app secret":   channelCredential("whatsapp_app_secret"),
+		"whatsapp verify token": channelCredential("whatsapp_verify_token"),
+		"whatsapp access token": channelCredential("whatsapp_access_token"),
+	}
+}
+
+// sensitiveKeys are every credential and, for one, other ways to address it.
+func sensitiveKeys() map[string]*settingsv1.Setting {
+	keys := consumerKeys()
+	keys["without object"] = &settingsv1.Setting{Name: "tenant:t2", Module: "Paysafe"}
+	keys["another object id"] = connection("Paysafe", "other")
+	keys["another object id"].Name = "tenant:t3"
+	keys["another language"] = connection("Paysafe", "Default")
+	keys["another language"].Name, keys["another language"].Lang = "tenant:t4", "fr"
+	keys["another letter case"] = &settingsv1.Setting{
+		Name: "tenant:t5", Object: "paysafe", ObjectId: "default", Module: "PAYSAFE",
 	}
 	return keys
+}
+
+// Every entry of the list is a credential some code addresses, and every one
+// of those is on the list: the tests over consumerKeys cover each entry.
+func TestSensitiveSettings_MatchTheirConsumers(t *testing.T) {
+	listed := map[business.SettingMatch]bool{}
+	for _, match := range business.SensitiveSettings() {
+		require.Empty(t, match.Name, "credentials are listed by module and object")
+		require.False(t, listed[match], "%+v is listed twice", match)
+		listed[match] = true
+	}
+	used := map[business.SettingMatch]bool{}
+	for name, key := range consumerKeys() {
+		byModule := business.SettingMatch{Module: key.GetModule()}
+		byObject := business.SettingMatch{Module: key.GetModule(), Object: key.GetObject()}
+		require.True(t, listed[byModule] || listed[byObject], "%s is not on the list", name)
+		used[byModule], used[byObject] = true, true
+	}
+	for match := range listed {
+		require.True(t, used[match], "%+v has no consumer key, so no test covers it", match)
+	}
 }
 
 // storePlain writes a row as it was stored before its key became sensitive.
@@ -215,6 +256,52 @@ func (s *ProtectedSettingsSuite) TestSensitive_MemberCannotSupplyACredential() {
 			require.JSONEq(t, credential, resolved.GetData().GetValue())
 			require.Len(t, list(t.Context(), t, admin, key), 1, "no second row")
 		})
+	})
+}
+
+// TestSensitive_WritesOnlyTheSettingItNames: a credential written without its
+// object id, object or language does not replace another one, whichever the
+// lookup would otherwise have matched.
+func (s *ProtectedSettingsSuite) TestSensitive_WritesOnlyTheSettingItNames() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		p := s.api(t, dep)
+		ctx := t.Context()
+		admin := p.person(ctx, authz.RoleAdmin, time.Second)
+		member := p.person(ctx, authz.RoleMember, time.Second)
+		reader := p.secretReader(ctx)
+		for _, key := range []*settingsv1.Setting{connection("Paysafe", "Default"), channelCredential("smtp_password")} {
+			key.Lang = "en"
+			_, err := admin.Set(ctx, &settingsv1.SetRequest{Key: key, Value: credential})
+			require.NoError(t, err)
+
+			for name, partial := range map[string]*settingsv1.Setting{
+				"no object id":   {Module: key.GetModule(), Name: key.GetName(), Object: key.GetObject(), Lang: "en"},
+				"no object":      {Module: key.GetModule(), Name: key.GetName()},
+				"no language":    {Module: key.GetModule(), Name: key.GetName(), Object: key.GetObject(), ObjectId: key.GetObjectId()},
+				"object id only": {Module: key.GetModule(), Name: key.GetName(), ObjectId: key.GetObjectId()},
+			} {
+				t.Run(key.GetModule()+", "+name, func(t *testing.T) {
+					_, refused := member.Set(t.Context(), &settingsv1.SetRequest{Key: partial, Value: "member"})
+					requireError(t, refused, connect.CodePermissionDenied, "")
+
+					for _, value := range []string{"first", "second"} {
+						set, setErr := admin.Set(t.Context(), &settingsv1.SetRequest{Key: partial, Value: value})
+						require.NoError(t, setErr)
+						require.True(t, set.GetData().GetSecret())
+						require.Equal(t, partial.GetObjectId(), set.GetData().GetKey().GetObjectId())
+						require.Equal(t, partial.GetObject(), set.GetData().GetKey().GetObject())
+						require.Equal(t, partial.GetLang(), set.GetData().GetKey().GetLang())
+						own, ownErr := reader.ResolveSecret(t.Context(), &settingsv1.ResolveSecretRequest{Key: partial})
+						require.NoError(t, ownErr)
+						require.Equal(t, value, own.GetData().GetValue())
+					}
+					resolved, resolveErr := reader.ResolveSecret(
+						t.Context(), &settingsv1.ResolveSecretRequest{Key: key})
+					require.NoError(t, resolveErr)
+					require.JSONEq(t, credential, resolved.GetData().GetValue(), "the other credential is untouched")
+				})
+			}
+		}
 	})
 }
 

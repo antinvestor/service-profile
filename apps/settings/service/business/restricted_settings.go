@@ -47,6 +47,9 @@ func SensitiveSettings() []SettingMatch {
 		{Module: "Mpesa"},
 		{Module: "MtnMomo"},
 		{Module: "Jenga"},
+		{Module: "stripe"},
+		{Module: "flutterwave"},
+		{Module: "Paddle"},
 		{Module: "WhatsApp"},
 		{Module: "Africastalking"},
 		{Module: "Email SMTP"},
@@ -88,6 +91,12 @@ func isProtected(key *settingsv1.Setting, stored *models.SettingRef) bool {
 
 func isSensitive(key *settingsv1.Setting, stored *models.SettingRef) bool {
 	return concerns(SensitiveSettings(), key, stored)
+}
+
+// sameKey reports whether stored is the setting key names, field by field.
+func sameKey(key *settingsv1.Setting, stored *models.SettingRef) bool {
+	return stored != nil && key.GetModule() == stored.Module && key.GetName() == stored.Name &&
+		key.GetObject() == stored.Object && key.GetObjectId() == stored.ObjectID && key.GetLang() == stored.Language
 }
 
 // isSecret reports whether a stored value is a secret: sealed as one, or a

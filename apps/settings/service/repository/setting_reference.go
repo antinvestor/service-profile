@@ -34,8 +34,8 @@ type ReferenceRepository interface {
 	// ones included, with no wildcard or fallback.
 	GetExact(ctx context.Context, module, name, object, objectID, language string) (*models.SettingRef, error)
 	// ListByModuleAndObject returns every setting under module and, unless
-	// it is empty, object, whatever its other fields. Letter case and
-	// surrounding spaces are ignored.
+	// it is empty, object, whatever its other fields, deleted ones included.
+	// Letter case and surrounding spaces are ignored.
 	ListByModuleAndObject(ctx context.Context, module, object string) ([]*models.SettingRef, error)
 	SearchRef(
 		ctx context.Context,
@@ -145,7 +145,7 @@ func (repo *referenceRepository) ListByModuleAndObject(
 	ctx context.Context,
 	module, object string,
 ) ([]*models.SettingRef, error) {
-	query := repo.Pool().DB(ctx, false).Where("LOWER(TRIM(module)) = LOWER(?)", module)
+	query := repo.Pool().DB(ctx, false).Unscoped().Where("LOWER(TRIM(module)) = LOWER(?)", module)
 	if object != "" {
 		query = query.Where("LOWER(TRIM(object)) = LOWER(?)", object)
 	}

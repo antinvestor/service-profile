@@ -25,6 +25,7 @@ type KeyStore interface {
 	Create(ctx context.Context, key *models.TenantKey) error
 	Rewrap(ctx context.Context, key *models.TenantKey) (bool, error)
 	ListNotWrappedBy(ctx context.Context, kekID string, limit int) ([]*models.TenantKey, error)
+	ListWrappedBy(ctx context.Context, kekID string, limit int) ([]*models.TenantKey, error)
 }
 
 type cachedDEK struct {
@@ -191,6 +192,27 @@ func (b *Box) Open(ctx context.Context, val *models.SettingVal, ref *models.Sett
 		return "", err
 	}
 	return string(plaintext), nil
+}
+
+// CheckKEK unwraps one stored tenant key, so that a wrong KEK under a known id
+// is found before anything is sealed with it: a tenant without a data key yet
+// would otherwise get one nothing else can open. It prefers a key under the
+// active KEK. Without any stored key there is nothing to check.
+func (b *Box) CheckKEK(ctx context.Context) error {
+	keys, err := b.store.ListWrappedBy(ctx, b.ring.ActiveID(), 1)
+	if err == nil && len(keys) == 0 {
+		keys, err = b.store.ListNotWrappedBy(ctx, b.ring.ActiveID(), 1)
+	}
+	if err != nil {
+		return fmt.Errorf("list tenant data keys: %w", err)
+	}
+	for _, key := range keys {
+		if _, err = b.ring.Unwrap(key.Tenant, key.KEKID, key.WrappedDEK); err != nil {
+			return fmt.Errorf("the configured KEK %q does not open tenant data key %s: %w",
+				key.KEKID, key.GetID(), err)
+		}
+	}
+	return nil
 }
 
 // RewrapAll rewraps every tenant data key that is not under the active KEK,
