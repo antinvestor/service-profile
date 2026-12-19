@@ -365,8 +365,11 @@ func (s *ProfileChangeSuite) TestReclaimActsOnlyOnProof() {
 			{"a sign-up code issued after the profile was created", func(t *testing.T) (string, string) {
 				profileID, id := f.signUp(ctx)
 				at := f.createdAt(profileID)
-				require.NoError(t, f.db.Exec("UPDATE verifications SET verified_at = ?, issued_at = ? WHERE contact_id = ?",
-					at.Add(-time.Minute), at.Add(repository.CreatedAtPrecision+time.Second), id).Error)
+				require.NoError(
+					t,
+					f.db.Exec("UPDATE verifications SET verified_at = ?, issued_at = ? WHERE contact_id = ?",
+						at.Add(-time.Minute), at.Add(repository.CreatedAtPrecision+time.Second), id).Error,
+				)
 				return profileID, id
 			}},
 			{"a profile whose src changed later", func(t *testing.T) (string, string) {
