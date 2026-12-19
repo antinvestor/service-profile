@@ -1,3 +1,7 @@
+## 2.3.1
+
+- `ReclaimContact` now needs `contact_reclaim`, a permission bound to no role and granted only to the sign-in service's account. It acts only on proof and refuses anything else, for support to resolve.
+
 ## 2.3.0
 
 - `ReclaimContact` RPC (`contact_manage`, platform services only): gives a contact whose link was never proven to the person who has just checked a code sent to it.
