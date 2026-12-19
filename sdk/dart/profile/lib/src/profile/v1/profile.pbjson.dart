@@ -756,9 +756,9 @@ const EnsureBotProfileRequest$json = {
 
 /// Descriptor for `EnsureBotProfileRequest`. Decode as a `google.protobuf.DescriptorProto`.
 final $typed_data.Uint8List ensureBotProfileRequestDescriptor = $convert.base64Decode(
-    'ChdFbnN1cmVCb3RQcm9maWxlUmVxdWVzdBIoCgJpZBgBIAEoCUIYukgVchMyEV5bMC05YS16XX'
-    'syMCw0MH0kUgJpZBInCgljbGllbnRfaWQYAiABKAlCCrpIB3IFEAEY/wFSCGNsaWVudElkEh4K'
-    'BG5hbWUYAyABKAlCCrpIB3IFEAEY/wFSBG5hbWU=');
+    'ChdFbnN1cmVCb3RQcm9maWxlUmVxdWVzdBJBCgJpZBgBIAEoCUIxukguciwyKl4oWzAtOWEtel'
+    '17MjAsNDB9fHN5bmNocm9uaXNlX3BhcnRpdGlvbnMpJFICaWQSJwoJY2xpZW50X2lkGAIgASgJ'
+    'Qgq6SAdyBRABGP8BUghjbGllbnRJZBIeCgRuYW1lGAMgASgJQgq6SAdyBRABGP8BUgRuYW1l');
 
 @$core.Deprecated('Use ensureBotProfileResponseDescriptor instead')
 const EnsureBotProfileResponse$json = {
