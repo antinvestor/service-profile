@@ -1890,7 +1890,11 @@ func (x *ResolveAccountsResponse) GetData() []*AccountOwner {
 type EnsureBotProfileRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The profile id tenancy holds for the service account: 20 to 40
-	// lowercase letters and digits (an xid, or a longer generated id).
+	// lowercase letters and digits (an xid, or a longer generated id), or
+	// exactly "synchronise_partitions", the legacy id the
+	// synchronise-partitions service account has been bound to since before
+	// tenancy generated ids. The legacy id is an exact-match exception, not a
+	// wider format: no other id with an underscore is accepted.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// The service account's OAuth client id.
 	ClientId string `protobuf:"bytes,2,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
@@ -3882,9 +3886,9 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\n" +
 	"profile_id\x18\x02 \x01(\tR\tprofileId\"G\n" +
 	"\x17ResolveAccountsResponse\x12,\n" +
-	"\x04data\x18\x01 \x03(\v2\x18.profile.v1.AccountOwnerR\x04data\"\x8c\x01\n" +
-	"\x17EnsureBotProfileRequest\x12(\n" +
-	"\x02id\x18\x01 \x01(\tB\x18\xbaH\x15r\x132\x11^[0-9a-z]{20,40}$R\x02id\x12'\n" +
+	"\x04data\x18\x01 \x03(\v2\x18.profile.v1.AccountOwnerR\x04data\"\xa5\x01\n" +
+	"\x17EnsureBotProfileRequest\x12A\n" +
+	"\x02id\x18\x01 \x01(\tB1\xbaH.r,2*^([0-9a-z]{20,40}|synchronise_partitions)$R\x02id\x12'\n" +
 	"\tclient_id\x18\x02 \x01(\tB\n" +
 	"\xbaH\ar\x05\x10\x01\x18\xff\x01R\bclientId\x12\x1e\n" +
 	"\x04name\x18\x03 \x01(\tB\n" +

@@ -51,7 +51,7 @@ require (
 require (
 	buf.build/gen/go/antinvestor/audit/protocolbuffers/go v1.36.12-20260929093104-d5d34f953660.2 // indirect
 	buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261218204931-726a3151eba5.2
-	buf.build/go/protovalidate v1.4.1 // indirect
+	buf.build/go/protovalidate v1.4.1
 	cel.dev/expr v0.26.0 // indirect
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.24.5 // indirect

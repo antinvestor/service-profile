@@ -22,8 +22,26 @@ const profilePrimaryKey = "profiles_pkey"
 
 // botProfileIDPattern admits the generated ids tenancy binds service
 // accounts to (xids, and the longer ids some seeds use) and refuses
-// placeholders such as "synchronise_partitions".
+// placeholders.
 var botProfileIDPattern = regexp.MustCompile(`^[0-9a-z]{20,40}$`)
+
+// Legacy bot profile ids predate generated ids and do not match
+// botProfileIDPattern; each is accepted by exact match only.
+//
+// legacySynchronisePartitionsBotProfileID is the profile id the
+// synchronise-partitions service account has been bound to since before
+// tenancy generated ids. About 200 grants name it, and rebinding the account
+// to a generated id would churn every one of them, so the id is kept.
+//
+// Add an id here only for an existing service account binding, never to
+// admit a new id format.
+const legacySynchronisePartitionsBotProfileID = "synchronise_partitions"
+
+// isValidBotProfileID reports whether id may name a bot profile: a
+// generated id, or one of the known legacy ids.
+func isValidBotProfileID(id string) bool {
+	return id == legacySynchronisePartitionsBotProfileID || botProfileIDPattern.MatchString(id)
+}
 
 var (
 	// ErrBotProfileIDNotBot refuses an id held by a profile that is not a bot.
@@ -47,9 +65,10 @@ func (pb *profileBusiness) EnsureBotProfile(
 	id = strings.TrimSpace(id)
 	clientID = strings.TrimSpace(clientID)
 	name = strings.TrimSpace(name)
-	if !botProfileIDPattern.MatchString(id) {
+	if !isValidBotProfileID(id) {
 		return nil, false, connect.NewError(connect.CodeInvalidArgument,
-			"id must be 20 to 40 lowercase letters and digits")
+			"id must be 20 to 40 lowercase letters and digits, or the legacy id "+
+				legacySynchronisePartitionsBotProfileID)
 	}
 	if clientID == "" || name == "" {
 		return nil, false, connect.NewError(connect.CodeInvalidArgument, "client_id and name are required")
