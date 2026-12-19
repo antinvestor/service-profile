@@ -252,6 +252,10 @@ type VerificationRequestCount struct {
 	WindowEnd time.Time `gorm:"not null;index:idx_verification_request_counts_window_end"`
 }
 
+// VerificationAttemptSucceeded is the State of an attempt whose code
+// matched.
+const VerificationAttemptSucceeded = "Success"
+
 type VerificationAttempt struct {
 	data.BaseModel
 	VerificationID string `gorm:"type:varchar(50);index:verification_id"`

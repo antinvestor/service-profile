@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -268,7 +269,11 @@ func reclaimOutcome(tx *gorm.DB, contactID, profileID, signInService string) (Re
 //     nothing about it;
 //   - a code issued for the contact while it belonged to no profile (a
 //     sign-up code: profile_id is empty) was checked in the CreationCodeBefore
-//     before the profile was created, and issued before it;
+//     before the profile was created, and issued before it. The check time
+//     is that of the successful attempt CheckVerification recorded (its
+//     created_at comes from the id generated during the check, whole
+//     seconds), not when the attempt queue saved it; until the queue has
+//     saved it, the verified_at CheckVerification set during the check;
 //   - the sign-in service created no other profile between that check and
 //     this profile: a sign-up creates its profile right after the check, so
 //     a code another profile followed signed up that one.
@@ -298,19 +303,71 @@ func creationContacts(tx *gorm.DB, profileID, signInService string) ([]string, e
 		Where("contacts.profile_id = ? AND contacts.deleted_at IS NULL", profileID).
 		Where(`EXISTS (
   SELECT 1 FROM verifications v
+  CROSS JOIN LATERAL (SELECT coalesce(
+    (SELECT min(a.created_at) FROM verification_attempts a
+     WHERE a.verification_id = v.id AND a.state = ? AND a.deleted_at IS NULL
+       AND a.created_at <= v.expires_at),
+    v.verified_at) AS at) checked
   WHERE v.contact_id = contacts.id AND v.deleted_at IS NULL
     AND coalesce(v.profile_id, '') = ''
-    AND v.verified_at >= ? AND v.verified_at < ?
+    AND v.verified_at > ?
+    AND checked.at >= ? AND checked.at < ?
     AND (v.issued_at IS NULL OR v.issued_at < ?)
     AND NOT EXISTS (
       SELECT 1 FROM profiles o
       WHERE o.created_by = ? AND o.id <> ?
-        AND o.created_at + interval '1 second' > v.verified_at AND o.created_at < ?))`,
+        AND o.created_at + interval '1 second' > checked.at AND o.created_at < ?))`,
+			models.VerificationAttemptSucceeded, time.Unix(0, 0),
 			at.Add(-CreationCodeBefore), at.Add(CreatedAtPrecision), at.Add(CreatedAtPrecision),
 			signInService, profileID, at).
 		Order("contacts.id").
 		Pluck("contacts.id", &ids).Error
 	return ids, err
+}
+
+// ReclaimPreview counts legacy links by what proving each would do.
+type ReclaimPreview struct {
+	Keep, Move, NeedsSupport int
+}
+
+// PreviewReclaims decides, in a read-only transaction, the outcome of
+// proving every legacy link, as ReclaimOutcome would, and counts them. It
+// changes nothing; it sizes how many people support would hear from once
+// legacy links stop signing in.
+func (cr *contactRepository) PreviewReclaims(ctx context.Context, signInService string) (ReclaimPreview, error) {
+	var preview ReclaimPreview
+	err := cr.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
+		var links []struct {
+			ID        string
+			ProfileID string
+		}
+		if err := tx.Table("contacts").Select("id, profile_id").
+			Where("link_source = ? AND profile_id <> '' AND deleted_at IS NULL", models.ContactLinkedBeforeSources).
+			Order("profile_id, id").Find(&links).Error; err != nil {
+			return err
+		}
+		created := map[string][]string{}
+		for _, link := range links {
+			ids, seen := created[link.ProfileID]
+			if !seen {
+				var err error
+				if ids, err = creationContacts(tx, link.ProfileID, signInService); err != nil {
+					return err
+				}
+				created[link.ProfileID] = ids
+			}
+			switch {
+			case len(ids) != 1:
+				preview.NeedsSupport++
+			case ids[0] == link.ID:
+				preview.Keep++
+			default:
+				preview.Move++
+			}
+		}
+		return nil
+	}, &sql.TxOptions{ReadOnly: true})
+	return preview, err
 }
 
 // ReclaimOutcome decides what proving contactID, a legacy link of
