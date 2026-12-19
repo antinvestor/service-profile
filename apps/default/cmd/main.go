@@ -99,6 +99,9 @@ func main() {
 		return backfillContactLinkSources(ctx, svc)
 	})
 	// Message templates the service sends are registered on every deploy.
+	svc.Setup().RegisterFunc(setupStepReclaimPreview, func(ctx context.Context) error {
+		return previewContactReclaims(ctx, svc)
+	})
 	svc.Setup().RegisterFunc(notifications.SetupStepName, func(ctx context.Context) error {
 		return syncNotificationTemplates(ctx, cfg)
 	})
@@ -368,7 +371,30 @@ func setupConnectServer(ctx context.Context, svc *frame.Service, dek *aconfig.DE
 const (
 	setupStepContactLinkSources = "contact-link-sources"
 	setupStepRequestCounters    = "verification-request-counters"
+	// setupStepReclaimPreview is read-only and runs only when named: it
+	// counts what proving each legacy link would do.
+	setupStepReclaimPreview = "contact-reclaim-preview"
 )
+
+// previewContactReclaims logs, read-only, how many legacy links proving
+// would keep in place, move, or leave for support. It logs counts only.
+func previewContactReclaims(ctx context.Context, svc *frame.Service) error {
+	dbPool := svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+	cfg, _ := svc.Config().(*aconfig.ProfileConfig)
+	signInService := ""
+	if cfg != nil {
+		signInService = cfg.AuthenticationServiceProfileID
+	}
+	preview, err := repository.NewContactRepository(ctx, dbPool, svc.WorkManager()).
+		PreviewReclaims(ctx, signInService)
+	if err != nil {
+		return err
+	}
+	util.Log(ctx).WithFields(map[string]any{
+		"keep": preview.Keep, "move": preview.Move, "needs_support": preview.NeedsSupport,
+	}).Info("contact reclaim preview")
+	return nil
+}
 
 // backfillContactLinkSources records how existing contact links were made.
 // It logs counts only.

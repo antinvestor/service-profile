@@ -18,7 +18,7 @@ const VerificationAttemptEventHandlerName = "contact.verification.attempt.queue"
 
 // AttemptStateSuccess marks an attempt CheckVerification accepted: the right
 // code, within the attempt limit, before expiry was checked.
-const AttemptStateSuccess = "Success"
+const AttemptStateSuccess = models.VerificationAttemptSucceeded
 
 type ContactVerificationAttemptedQueue struct {
 	ContactRepo      repository.ContactRepository

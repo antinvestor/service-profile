@@ -163,11 +163,42 @@ func (f *reclaimFixture) retire(profileID string) {
 	require.NoError(f.t, f.db.Exec("UPDATE profiles SET created_by = 'retired' WHERE id = ?", profileID).Error)
 }
 
-// setCodeChecked moves when the contact's codes were checked.
+// setCodeChecked moves when the contact's codes were checked: the
+// verification's verified_at and its successful attempt, once the attempt
+// queue has saved it.
 func (f *reclaimFixture) setCodeChecked(contactID string, at time.Time) {
 	f.t.Helper()
+	f.waitForCheckedAttempts(contactID)
 	require.NoError(f.t, f.db.Exec("UPDATE verifications SET verified_at = ?, issued_at = ? WHERE contact_id = ?",
 		at, at.Add(-time.Minute), contactID).Error)
+	f.setAttemptsChecked(contactID, at)
+}
+
+// setAttemptsChecked moves only the contact's successful attempts.
+func (f *reclaimFixture) setAttemptsChecked(contactID string, at time.Time) {
+	f.t.Helper()
+	require.NoError(f.t, f.db.Exec(`UPDATE verification_attempts SET created_at = ?
+WHERE state = ? AND verification_id IN (SELECT id FROM verifications WHERE contact_id = ?)`,
+		at, models.VerificationAttemptSucceeded, contactID).Error)
+}
+
+// waitForCheckedAttempts waits until the attempt queue has saved a
+// successful attempt for every checked verification of the contact.
+func (f *reclaimFixture) waitForCheckedAttempts(contactID string) {
+	f.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		var missing int64
+		require.NoError(f.t, f.db.Raw(`SELECT count(*) FROM verifications v
+WHERE v.contact_id = ? AND v.verified_at > ? AND NOT EXISTS (
+  SELECT 1 FROM verification_attempts a WHERE a.verification_id = v.id AND a.state = ?)`,
+			contactID, time.Unix(0, 0), models.VerificationAttemptSucceeded).Scan(&missing).Error)
+		if missing == 0 {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	f.t.Fatalf("the checked attempts of contact %s were never saved", contactID)
 }
 
 func (f *reclaimFixture) reclaim(
@@ -713,5 +744,71 @@ func (s *ProfileChangeSuite) TestCheckedCodeIsRecordedAtOnce() {
 		got, err := f.client.GetByContact(sctx, &profilev1.GetByContactRequest{Contact: email})
 		require.NoError(t, err)
 		assert.NotEqual(t, claimer.profileID, got.GetData().GetId())
+	})
+}
+
+// TestReclaimTakesTheCheckTimeFromTheAttempt: when the sign-up code was
+// checked is the time of its successful attempt, generated during the
+// check, not a verified_at written later; until the attempt is saved, the
+// verified_at written during the check stands in.
+func (s *ProfileChangeSuite) TestReclaimTakesTheCheckTimeFromTheAttempt() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newReclaimFixture(t, dep)
+		ctx := t.Context()
+
+		t.Run("an attempt outside the window is no proof", func(t *testing.T) {
+			profileID, id := f.signUp(ctx)
+			f.waitForCheckedAttempts(id)
+			f.setAttemptsChecked(id, f.createdAt(profileID).Add(-repository.CreationCodeBefore-time.Minute))
+			verificationID := f.signInCode(ctx, id)
+			_, err := f.reclaim(ctx, f.signIn, id, verificationID)
+			requireNeedsSupport(t, err)
+			f.requireUnchanged(ctx, id, profileID)
+			f.retire(profileID)
+		})
+
+		t.Run("an attempt not saved yet", func(t *testing.T) {
+			profileID, id := f.signUp(ctx)
+			f.waitForCheckedAttempts(id)
+			require.NoError(t, f.db.Exec(`DELETE FROM verification_attempts
+WHERE verification_id IN (SELECT id FROM verifications WHERE contact_id = ?)`, id).Error)
+			got, err := f.reclaim(ctx, f.signIn, id, f.signInCode(ctx, id))
+			require.NoError(t, err)
+			assert.Equal(t, profileID, got.GetData().GetId())
+			f.retire(profileID)
+		})
+	})
+}
+
+// TestReclaimPreviewCountsWithoutChanging: the preview counts what proving
+// each legacy link would do (kept in place, moved, left for support) and
+// changes nothing.
+func (s *ProfileChangeSuite) TestReclaimPreviewCountsWithoutChanging() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newReclaimFixture(t, dep)
+		ctx := t.Context()
+		dbPool := f.svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
+		repo := repository.NewContactRepository(ctx, dbPool, f.svc.WorkManager())
+		preview := func() repository.ReclaimPreview {
+			got, err := repo.PreviewReclaims(tenancy.WithSkipEnforcement(ctx), f.signIn.profileID)
+			require.NoError(t, err)
+			return got
+		}
+
+		before := preview()
+		ownerID, signUpID := f.signUp(ctx)
+		_, laterID := f.linkedContact(ctx, ownerID, models.ContactLinkedBeforeSources)
+		otherID := f.createdBy(ctx, f.signIn, randomEmail("unproven"), nil)
+		_, unprovenID := f.linkedContact(ctx, otherID, models.ContactLinkedBeforeSources)
+		after := preview()
+
+		assert.Equal(t, repository.ReclaimPreview{
+			Keep: before.Keep + 1, Move: before.Move + 1, NeedsSupport: before.NeedsSupport + 1,
+		}, after)
+		for id, profileID := range map[string]string{signUpID: ownerID, laterID: ownerID, unprovenID: otherID} {
+			f.requireUnchanged(ctx, id, profileID)
+		}
+		f.retire(ownerID)
+		f.retire(otherID)
 	})
 }
