@@ -3,11 +3,13 @@ package events_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/datastore"
 	"github.com/pitabwire/frame/v3/frametests/definition"
 	"github.com/pitabwire/util"
+	"github.com/rs/xid"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
 
@@ -148,5 +150,67 @@ func (cvaqts *ContactVerificationAttemptQueueTestSuite) TestContactVerificationA
 		err := queue.Execute(ctx, invalidPayload)
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "invalid payload type, expected *models.VerificationAttempt")
+	})
+}
+
+// TestContactVerificationAttemptedQueue_StoresOnlyCheckedFacts: an attempt
+// is stored as a success only when its code matches the verification's,
+// and its time always comes from its id, whatever the payload carries.
+func (cvaqts *ContactVerificationAttemptQueueTestSuite) TestContactVerificationAttemptedQueue_StoresOnlyCheckedFacts() {
+	cvaqts.WithTestDependancies(cvaqts.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := cvaqts.CreateService(t, dep)
+		queue, verificationRepo := cvaqts.getVerificationAttemptEvtQ(ctx, svc)
+
+		testCases := []struct {
+			name      string
+			state     string
+			code      string
+			version   uint
+			createdAt time.Time
+			wantState string
+		}{
+			{name: "matching code", state: events.AttemptStateSuccess, code: "123456",
+				wantState: events.AttemptStateSuccess},
+			{name: "success claimed with another code", state: events.AttemptStateSuccess, code: "654321",
+				wantState: events.AttemptStateFailed},
+			{name: "success claimed with no code", state: events.AttemptStateSuccess,
+				wantState: events.AttemptStateFailed},
+			{name: "failure with matching code stays a failure", state: events.AttemptStateFailed, code: "123456",
+				wantState: events.AttemptStateFailed},
+			{name: "payload time and version are ignored", state: events.AttemptStateSuccess, code: "123456",
+				version: 7, createdAt: time.Now().Add(-48 * time.Hour), wantState: events.AttemptStateSuccess},
+		}
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				verification := &models.Verification{
+					ProfileID: util.IDString(),
+					ContactID: util.IDString(),
+					Code:      "123456",
+					ExpiresAt: time.Now().Add(time.Hour),
+				}
+				verification.GenID(ctx)
+				require.NoError(t, verificationRepo.Create(ctx, verification))
+
+				attempt := &models.VerificationAttempt{
+					VerificationID: verification.GetID(),
+					Data:           tc.code,
+					State:          tc.state,
+				}
+				attempt.GenID(ctx)
+				attempt.Version = tc.version
+				attempt.CreatedAt = tc.createdAt
+				idTime, err := xid.FromString(attempt.GetID())
+				require.NoError(t, err)
+
+				require.NoError(t, queue.Execute(ctx, attempt))
+
+				stored, err := verificationRepo.GetAttempts(ctx, verification.GetID())
+				require.NoError(t, err)
+				require.Len(t, stored, 1)
+				require.Equal(t, tc.wantState, stored[0].State)
+				require.True(t, idTime.Time().Equal(stored[0].CreatedAt),
+					"stored time %s comes from the id, %s", stored[0].CreatedAt, idTime.Time())
+			})
+		}
 	})
 }

@@ -1021,7 +1021,7 @@ func (pb *profileBusiness) CheckVerification(
 	newAttempt := &models.VerificationAttempt{
 		VerificationID: verificationID,
 		Data:           code,
-		State:          "Fail",
+		State:          events.AttemptStateFailed,
 		DeviceID:       deviceID,
 		IPAddress:      ipAddress,
 		RequestID:      util.GetRequestID(ctx),

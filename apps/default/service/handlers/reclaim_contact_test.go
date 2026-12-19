@@ -182,6 +182,12 @@ WHERE state = ? AND verification_id IN (SELECT id FROM verifications WHERE conta
 		at, models.VerificationAttemptSucceeded, contactID).Error)
 }
 
+// setExpiresAt moves when the contact's codes expire.
+func (f *reclaimFixture) setExpiresAt(contactID string, at time.Time) {
+	f.t.Helper()
+	require.NoError(f.t, f.db.Exec("UPDATE verifications SET expires_at = ? WHERE contact_id = ?", at, contactID).Error)
+}
+
 // waitForCheckedAttempts waits until the attempt queue has saved a
 // successful attempt for every checked verification of the contact.
 func (f *reclaimFixture) waitForCheckedAttempts(contactID string) {
@@ -767,6 +773,55 @@ func (s *ProfileChangeSuite) TestReclaimTakesTheCheckTimeFromTheAttempt() {
 			f.retire(profileID)
 		})
 
+		// Each case stores the sign-up's only successful attempt outside
+		// the window and makes it no proof; the check then falls back to
+		// verified_at, written during the check, and the link is kept.
+		outside := func(profileID string) time.Time {
+			return f.createdAt(profileID).Add(-repository.CreationCodeBefore - time.Minute).Truncate(time.Second)
+		}
+		noProof := []struct {
+			name    string
+			arrange func(id string, attemptAt time.Time)
+		}{
+			{name: "an attempt made after the code expired", arrange: func(id string, attemptAt time.Time) {
+				f.setExpiresAt(id, attemptAt.Add(-time.Minute))
+			}},
+			{name: "an attempt in the second the code expired", arrange: func(id string, attemptAt time.Time) {
+				// The attempt's time is whole seconds; it may have been
+				// made up to a second after the time it records.
+				f.setExpiresAt(id, attemptAt.Add(500*time.Millisecond))
+			}},
+			{name: "an attempt with another code", arrange: func(id string, _ time.Time) {
+				require.NoError(t, f.db.Exec(`UPDATE verification_attempts SET data = '000000'
+WHERE verification_id IN (SELECT id FROM verifications WHERE contact_id = ?)`, id).Error)
+			}},
+		}
+		for _, tc := range noProof {
+			t.Run(tc.name, func(t *testing.T) {
+				profileID, id := f.signUp(ctx)
+				f.waitForCheckedAttempts(id)
+				attemptAt := outside(profileID)
+				f.setAttemptsChecked(id, attemptAt)
+				tc.arrange(id, attemptAt)
+				got, err := f.reclaim(ctx, f.signIn, id, f.signInCode(ctx, id))
+				require.NoError(t, err)
+				assert.Equal(t, profileID, got.GetData().GetId())
+				f.retire(profileID)
+			})
+		}
+
+		t.Run("an attempt checked before the code expired", func(t *testing.T) {
+			profileID, id := f.signUp(ctx)
+			f.waitForCheckedAttempts(id)
+			attemptAt := outside(profileID)
+			f.setAttemptsChecked(id, attemptAt)
+			f.setExpiresAt(id, attemptAt.Add(time.Second))
+			_, err := f.reclaim(ctx, f.signIn, id, f.signInCode(ctx, id))
+			requireNeedsSupport(t, err)
+			f.requireUnchanged(ctx, id, profileID)
+			f.retire(profileID)
+		})
+
 		t.Run("an attempt not saved yet", func(t *testing.T) {
 			profileID, id := f.signUp(ctx)
 			f.waitForCheckedAttempts(id)
@@ -789,9 +844,15 @@ func (s *ProfileChangeSuite) TestReclaimPreviewCountsWithoutChanging() {
 		ctx := t.Context()
 		dbPool := f.svc.DatastoreManager().GetPool(ctx, datastore.DefaultPoolName)
 		repo := repository.NewContactRepository(ctx, dbPool, f.svc.WorkManager())
+		// The setup step's context: no claims, no tenancy override.
 		preview := func() repository.ReclaimPreview {
-			got, err := repo.PreviewReclaims(tenancy.WithSkipEnforcement(ctx), f.signIn.profileID)
+			got, err := repo.PreviewReclaims(ctx, f.signIn.profileID, repository.ReclaimPreviewPageSize)
 			require.NoError(t, err)
+			for _, pageSize := range []int{1, 2, 3} {
+				paged, pageErr := repo.PreviewReclaims(ctx, f.signIn.profileID, pageSize)
+				require.NoError(t, pageErr)
+				require.Equal(t, got, paged, "pages of %d count as one read does", pageSize)
+			}
 			return got
 		}
 
