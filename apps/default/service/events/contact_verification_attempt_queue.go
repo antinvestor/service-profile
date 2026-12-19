@@ -20,6 +20,9 @@ const VerificationAttemptEventHandlerName = "contact.verification.attempt.queue"
 // code, within the attempt limit, before expiry was checked.
 const AttemptStateSuccess = models.VerificationAttemptSucceeded
 
+// AttemptStateFailed marks any other attempt.
+const AttemptStateFailed = "Fail"
+
 type ContactVerificationAttemptedQueue struct {
 	ContactRepo      repository.ContactRepository
 	VerificationRepo repository.VerificationRepository
@@ -65,7 +68,29 @@ func (vaq *ContactVerificationAttemptedQueue) Execute(ctx context.Context, paylo
 		"type":       vaq.Name(),
 	})
 
-	err := vaq.VerificationRepo.SaveAttempt(ctx, attempt)
+	verification, err := vaq.VerificationRepo.GetByID(ctx, attempt.VerificationID)
+	if err != nil {
+		if data.ErrorIsNoRows(err) {
+			logger.WithError(err).Warn("verification attempt for an unknown verification, dropped")
+			return nil
+		}
+		logger.WithError(err).Error("failed to get verification")
+		return err
+	}
+
+	// Only an attempt whose code matches is stored as a success; the code
+	// is compared here again so a payload's state alone proves nothing.
+	// The stored time comes from the attempt id, never from the payload.
+	codeMatches := verification.Code != "" &&
+		subtle.ConstantTimeCompare([]byte(verification.Code), []byte(attempt.Data)) == 1
+	if attempt.State == AttemptStateSuccess && !codeMatches {
+		attempt.State = AttemptStateFailed
+	}
+	attempt.Version = 0
+	attempt.CreatedAt = time.Time{}
+	attempt.ModifiedAt = time.Time{}
+
+	err = vaq.VerificationRepo.SaveAttempt(ctx, attempt)
 	if err != nil {
 		if data.ErrorIsDuplicateKey(err) {
 			logger.Debug("verification attempt already exists, skipping duplicate")
@@ -75,17 +100,7 @@ func (vaq *ContactVerificationAttemptedQueue) Execute(ctx context.Context, paylo
 		return err
 	}
 
-	verification, err := vaq.VerificationRepo.GetByID(ctx, attempt.VerificationID)
-	if err != nil {
-		logger.WithError(err).Error("failed to get verification")
-		return nil
-	}
-
-	// Only an attempt CheckVerification accepted verifies the contact; the
-	// code is compared again so a forged payload cannot either.
-	if attempt.State != AttemptStateSuccess || verification.Code == "" ||
-		subtle.ConstantTimeCompare([]byte(verification.Code), []byte(attempt.Data)) != 1 ||
-		verification.ExpiresAt.Before(time.Now()) {
+	if attempt.State != AttemptStateSuccess || verification.ExpiresAt.Before(time.Now()) {
 		return nil
 	}
 

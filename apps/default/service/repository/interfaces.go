@@ -102,7 +102,7 @@ type ContactRepository interface {
 	ReclaimOutcome(ctx context.Context, contactID, profileID, signInService string) (ReclaimOutcome, error)
 	// PreviewReclaims counts, read-only, what proving each legacy link
 	// would do today.
-	PreviewReclaims(ctx context.Context, signInService string) (ReclaimPreview, error)
+	PreviewReclaims(ctx context.Context, signInService string, pageSize int) (ReclaimPreview, error)
 	// ReclaimLegacyLink links contactID, a legacy link of fromProfileID, as
 	// proven by verificationID to toProfileID (equal to fromProfileID when
 	// the link is confirmed in place) and stages fact, in one transaction

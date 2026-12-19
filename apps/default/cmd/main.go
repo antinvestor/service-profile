@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"net/http"
+	"slices"
 	"time"
 
 	"buf.build/gen/go/antinvestor/notification/connectrpc/go/v2/notification/v1/notificationv1connect"
@@ -98,10 +99,14 @@ func main() {
 	svc.Setup().RegisterFunc(setupStepContactLinkSources, func(ctx context.Context) error {
 		return backfillContactLinkSources(ctx, svc)
 	})
+	// The reclaim preview is read-only and registered only when named, so
+	// a bare setup run (all registered steps) leaves it out.
+	if slices.Contains(frame.SetupTasksFromConfig(&cfg), setupStepReclaimPreview) {
+		svc.Setup().RegisterFunc(setupStepReclaimPreview, func(ctx context.Context) error {
+			return previewContactReclaims(ctx, svc)
+		})
+	}
 	// Message templates the service sends are registered on every deploy.
-	svc.Setup().RegisterFunc(setupStepReclaimPreview, func(ctx context.Context) error {
-		return previewContactReclaims(ctx, svc)
-	})
 	svc.Setup().RegisterFunc(notifications.SetupStepName, func(ctx context.Context) error {
 		return syncNotificationTemplates(ctx, cfg)
 	})
@@ -386,7 +391,7 @@ func previewContactReclaims(ctx context.Context, svc *frame.Service) error {
 		signInService = cfg.AuthenticationServiceProfileID
 	}
 	preview, err := repository.NewContactRepository(ctx, dbPool, svc.WorkManager()).
-		PreviewReclaims(ctx, signInService)
+		PreviewReclaims(ctx, signInService, repository.ReclaimPreviewPageSize)
 	if err != nil {
 		return err
 	}

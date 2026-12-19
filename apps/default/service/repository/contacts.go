@@ -302,21 +302,23 @@ func creationContacts(tx *gorm.DB, profileID, signInService string) ([]string, e
 	err := tx.Table("contacts").
 		Where("contacts.profile_id = ? AND contacts.deleted_at IS NULL", profileID).
 		Where(`EXISTS (
-  SELECT 1 FROM verifications v
-  CROSS JOIN LATERAL (SELECT coalesce(
-    (SELECT min(a.created_at) FROM verification_attempts a
-     WHERE a.verification_id = v.id AND a.state = ? AND a.deleted_at IS NULL
-       AND a.created_at <= v.expires_at),
-    v.verified_at) AS at) checked
-  WHERE v.contact_id = contacts.id AND v.deleted_at IS NULL
-    AND coalesce(v.profile_id, '') = ''
-    AND v.verified_at > ?
-    AND checked.at >= ? AND checked.at < ?
-    AND (v.issued_at IS NULL OR v.issued_at < ?)
+  SELECT 1 FROM (
+    SELECT v.id, v.issued_at, coalesce(
+      (SELECT min(a.created_at) FROM verification_attempts a
+       WHERE a.verification_id = v.id AND a.state = ? AND a.deleted_at IS NULL
+         AND a.data = v.code
+         AND a.created_at + interval '1 second' <= v.expires_at),
+      v.verified_at) AS checked_at
+    FROM verifications v
+    WHERE v.contact_id = contacts.id AND v.deleted_at IS NULL
+      AND coalesce(v.profile_id, '') = ''
+      AND v.verified_at > ?) checked
+  WHERE checked.checked_at >= ? AND checked.checked_at < ?
+    AND (checked.issued_at IS NULL OR checked.issued_at < ?)
     AND NOT EXISTS (
       SELECT 1 FROM profiles o
       WHERE o.created_by = ? AND o.id <> ?
-        AND o.created_at + interval '1 second' > checked.at AND o.created_at < ?))`,
+        AND o.created_at + interval '1 second' > checked.checked_at AND o.created_at < ?))`,
 			models.VerificationAttemptSucceeded, time.Unix(0, 0),
 			at.Add(-CreationCodeBefore), at.Add(CreatedAtPrecision), at.Add(CreatedAtPrecision),
 			signInService, profileID, at).
@@ -330,44 +332,84 @@ type ReclaimPreview struct {
 	Keep, Move, NeedsSupport int
 }
 
-// PreviewReclaims decides, in a read-only transaction, the outcome of
-// proving every legacy link, as ReclaimOutcome would, and counts them. It
-// changes nothing; it sizes how many people support would hear from once
-// legacy links stop signing in.
-func (cr *contactRepository) PreviewReclaims(ctx context.Context, signInService string) (ReclaimPreview, error) {
-	var preview ReclaimPreview
-	err := cr.Pool().DB(ctx, false).Transaction(func(tx *gorm.DB) error {
-		var links []struct {
-			ID        string
-			ProfileID string
-		}
-		if err := tx.Table("contacts").Select("id, profile_id").
-			Where("link_source = ? AND profile_id <> '' AND deleted_at IS NULL", models.ContactLinkedBeforeSources).
-			Order("profile_id, id").Find(&links).Error; err != nil {
+// ReclaimPreviewPageSize is how many legacy links PreviewReclaims reads in
+// each of its short read-only transactions.
+const ReclaimPreviewPageSize = 500
+
+// PreviewReclaims decides the outcome of proving every legacy link, as
+// ReclaimOutcome would, and counts them. It changes nothing; it sizes how
+// many people support would hear from once legacy links stop signing in.
+// Links are read in pages of pageSize by (profile_id, id), each page in its
+// own short read-only transaction.
+func (cr *contactRepository) PreviewReclaims(
+	ctx context.Context,
+	signInService string,
+	pageSize int,
+) (ReclaimPreview, error) {
+	if pageSize <= 0 {
+		pageSize = ReclaimPreviewPageSize
+	}
+	db := cr.Pool().DB(security.SkipTenancyChecksOnClaims(ctx), true)
+	p := reclaimPreviewer{signInService: signInService}
+	for {
+		var read int
+		err := db.Transaction(func(tx *gorm.DB) error {
+			var err error
+			read, err = p.page(tx, pageSize)
 			return err
+		}, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return p.counts, err
 		}
-		created := map[string][]string{}
-		for _, link := range links {
-			ids, seen := created[link.ProfileID]
-			if !seen {
-				var err error
-				if ids, err = creationContacts(tx, link.ProfileID, signInService); err != nil {
-					return err
-				}
-				created[link.ProfileID] = ids
-			}
-			switch {
-			case len(ids) != 1:
-				preview.NeedsSupport++
-			case ids[0] == link.ID:
-				preview.Keep++
-			default:
-				preview.Move++
-			}
+		if read < pageSize {
+			return p.counts, nil
 		}
-		return nil
-	}, &sql.TxOptions{ReadOnly: true})
-	return preview, err
+	}
+}
+
+// reclaimPreviewer counts legacy links page by page. The last profile's
+// sign-up contacts carry over to the next page, where the same profile's
+// links may continue.
+type reclaimPreviewer struct {
+	signInService       string
+	counts              ReclaimPreview
+	lastProfile, lastID string
+	lastCreated         []string
+}
+
+// page counts the next page of legacy links and returns how many it read.
+func (p *reclaimPreviewer) page(tx *gorm.DB, pageSize int) (int, error) {
+	var links []struct {
+		ID        string
+		ProfileID string
+	}
+	q := tx.Table("contacts").Select("id, profile_id").
+		Where("link_source = ? AND profile_id <> '' AND deleted_at IS NULL", models.ContactLinkedBeforeSources)
+	if p.lastProfile != "" {
+		q = q.Where("(profile_id, id) > (?, ?)", p.lastProfile, p.lastID)
+	}
+	if err := q.Order("profile_id, id").Limit(pageSize).Find(&links).Error; err != nil {
+		return 0, err
+	}
+	for _, link := range links {
+		if link.ProfileID != p.lastProfile {
+			created, err := creationContacts(tx, link.ProfileID, p.signInService)
+			if err != nil {
+				return 0, err
+			}
+			p.lastProfile, p.lastCreated = link.ProfileID, created
+		}
+		p.lastID = link.ID
+		switch {
+		case len(p.lastCreated) != 1:
+			p.counts.NeedsSupport++
+		case p.lastCreated[0] == link.ID:
+			p.counts.Keep++
+		default:
+			p.counts.Move++
+		}
+	}
+	return len(links), nil
 }
 
 // ReclaimOutcome decides what proving contactID, a legacy link of
