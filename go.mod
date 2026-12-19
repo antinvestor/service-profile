@@ -10,7 +10,7 @@ require (
 	buf.build/gen/go/antinvestor/device/protocolbuffers/go v1.36.12-20261103174907-d09c83fb6854.2
 	buf.build/gen/go/antinvestor/notification/connectrpc/go/v2 v2.0.2-20261130211919-586ddff1551f.1
 	buf.build/gen/go/antinvestor/notification/protocolbuffers/go v1.36.12-20261130211919-586ddff1551f.2
-	buf.build/gen/go/antinvestor/profile/connectrpc/go/v2 v2.2.0-20261218212120-3647f31db354.1
+	buf.build/gen/go/antinvestor/profile/connectrpc/go/v2 v2.2.0-20261219005133-b084d2794449.1
 	buf.build/gen/go/antinvestor/settingz/connectrpc/go/v2 v2.1.0-20261210075028-497a40a6902c.1
 	buf.build/gen/go/antinvestor/settingz/protocolbuffers/go v1.36.12-20261210075028-497a40a6902c.2
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
@@ -50,7 +50,7 @@ require (
 
 require (
 	buf.build/gen/go/antinvestor/audit/protocolbuffers/go v1.36.12-20260929093104-d5d34f953660.2 // indirect
-	buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261218212120-3647f31db354.2
+	buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261219005133-b084d2794449.2
 	buf.build/go/protovalidate v1.4.1 // indirect
 	cel.dev/expr v0.26.0 // indirect
 	cloud.google.com/go v0.123.0 // indirect
