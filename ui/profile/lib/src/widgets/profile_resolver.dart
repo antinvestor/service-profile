@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:antinvestor_api_profile/antinvestor_api_profile.dart'
     as profile;
 import 'package:antinvestor_ui_core/widgets/profile_badge.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 

@@ -1,5 +1,5 @@
 import 'package:antinvestor_ui_core/widgets/profile_badge.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/profile_providers.dart';
