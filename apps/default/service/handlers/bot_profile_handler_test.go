@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
+	"buf.build/go/protovalidate"
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3/frametests/definition"
 	"github.com/pitabwire/frame/v3/security"
@@ -71,11 +72,34 @@ func (s *ProfileChangeSuite) TestEnsureBotProfile_OnlyTheGrantedAccountMayCall()
 		require.NoError(t, err)
 		assert.False(t, again.GetCreated(), "a second call finds the profile")
 
-		_, err = f.client.EnsureBotProfile(f.as(ctx, tenancy), &profilev1.EnsureBotProfileRequest{
+		// The legacy synchronise_partitions id is accepted by the business
+		// layer and by the EnsureBotProfileRequest.id pattern in
+		// proto/profile. The handler validates requests against the
+		// descriptor in the BSR-generated stubs in go.mod, which refuse the id
+		// until they are regenerated from the updated proto. The expected
+		// outcome follows the stubs, so this test holds before and after that
+		// bump.
+		legacy := &profilev1.EnsureBotProfileRequest{
 			Id: "synchronise_partitions", ClientId: "synchronise-partitions", Name: "synchronise_partitions",
+		}
+		legacyResp, err := f.client.EnsureBotProfile(f.as(ctx, tenancy), legacy)
+		if stubErr := protovalidate.Validate(legacy); stubErr != nil {
+			require.Error(t, err)
+			assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err),
+				"stubs that predate the legacy id refuse it over RPC")
+			assert.Contains(t, err.Error(), "does not match regex pattern",
+				"the stubs' proto validation rule is what refuses the legacy id")
+		} else {
+			require.NoError(t, err, "stubs that carry the legacy id accept it over RPC")
+			assert.Equal(t, "synchronise_partitions", legacyResp.GetData().GetId())
+			assert.Equal(t, profilev1.ProfileType_BOT, legacyResp.GetData().GetType())
+		}
+
+		_, err = f.client.EnsureBotProfile(f.as(ctx, tenancy), &profilev1.EnsureBotProfileRequest{
+			Id: "other_bot", ClientId: "other-bot", Name: "other_bot",
 		})
 		require.Error(t, err)
-		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "a placeholder id is refused")
+		assert.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err), "an underscore id is refused")
 
 		_, err = f.client.EnsureBotProfile(f.as(ctx, tenancy), &profilev1.EnsureBotProfileRequest{
 			Id: f.victim.profileID, ClientId: "squatter", Name: "squatter",

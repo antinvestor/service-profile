@@ -389,8 +389,12 @@ message ResolveAccountsResponse {
 // EnsureBotProfileRequest names the bot profile a service account acts as.
 message EnsureBotProfileRequest {
   // The profile id tenancy holds for the service account: 20 to 40
-  // lowercase letters and digits (an xid, or a longer generated id).
-  string id = 1 [(buf.validate.field).string.pattern = "^[0-9a-z]{20,40}$"];
+  // lowercase letters and digits (an xid, or a longer generated id), or
+  // exactly "synchronise_partitions", the legacy id the
+  // synchronise-partitions service account has been bound to since before
+  // tenancy generated ids. The legacy id is an exact-match exception, not a
+  // wider format: no other id with an underscore is accepted.
+  string id = 1 [(buf.validate.field).string.pattern = "^([0-9a-z]{20,40}|synchronise_partitions)$"];
   // The service account's OAuth client id.
   string client_id = 2 [
     (buf.validate.field).string.min_len = 1,
