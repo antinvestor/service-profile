@@ -1,7 +1,7 @@
 import 'package:antinvestor_api_profile/antinvestor_api_profile.dart'
     as profile;
 import 'package:antinvestor_ui_profile/antinvestor_ui_profile.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Inline contact and address management for a profile.
@@ -60,15 +60,13 @@ class _ProfileInlineManagerState extends ConsumerState<ProfileInlineManager> {
       if (mounted) {
         _contactCtrl.clear();
         ref.invalidate(profileByIdProvider(widget.profileId));
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Contact added')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Contact added')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to add contact: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Failed to add contact: $e')));
       }
     } finally {
       if (mounted) setState(() => _addingContact = false);
@@ -101,15 +99,13 @@ class _ProfileInlineManagerState extends ConsumerState<ProfileInlineManager> {
         _postalCodeCtrl.clear();
         setState(() => _showAddressForm = false);
         ref.invalidate(profileByIdProvider(widget.profileId));
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Address added')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Address added')));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('Failed to add address: $e')));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Failed to add address: $e')));
       }
     } finally {
       if (mounted) setState(() => _addingAddress = false);
