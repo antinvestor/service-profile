@@ -101,11 +101,16 @@ func (vaq *ContactVerificationAttemptedQueue) Execute(ctx context.Context, paylo
 		return nil
 	}
 
-	verification.VerifiedAt = time.Now()
-	_, err = vaq.VerificationRepo.Update(ctx, verification, "verified_at")
-	if err != nil {
-		logger.WithError(err).Error("failed to save verification")
-		return err
+	// CheckVerification records when the code was checked; that time is
+	// kept, so the record says when the check happened, not when this
+	// queue ran.
+	if verification.VerifiedAt.Before(time.Unix(0, 0)) {
+		verification.VerifiedAt = time.Now()
+		_, err = vaq.VerificationRepo.Update(ctx, verification, "verified_at")
+		if err != nil {
+			logger.WithError(err).Error("failed to save verification")
+			return err
+		}
 	}
 
 	contact.VerificationID = verification.ID

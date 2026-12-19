@@ -19,6 +19,7 @@ import (
 	"github.com/antinvestor/service-profile/apps/default/service/events"
 	"github.com/antinvestor/service-profile/apps/default/service/models"
 	"github.com/antinvestor/service-profile/apps/default/service/repository"
+	"github.com/antinvestor/service-profile/internal/outbox"
 )
 
 var (
@@ -71,6 +72,20 @@ type ContactBusiness interface {
 	// ContactIDForDetail is the id the contact for detail has or will have.
 	ContactIDForDetail(ctx context.Context, detail string) string
 	GetVerificationAttempts(ctx context.Context, verificationID string) ([]*models.VerificationAttempt, error)
+	// MarkVerificationChecked records that the verification's code was
+	// checked successfully, as soon as it was.
+	MarkVerificationChecked(ctx context.Context, verificationID string) error
+	// SpendVerificationOnReclaim marks the verification spent on a
+	// reclaim; false when it was spent already.
+	SpendVerificationOnReclaim(ctx context.Context, verificationID string) (bool, error)
+	// ReclaimOutcome and ReclaimLegacyLink: see repository.ContactRepository.
+	// The sign-in service is the configured AuthenticationServiceProfileID.
+	ReclaimOutcome(ctx context.Context, contactID, profileID string) (repository.ReclaimOutcome, error)
+	ReclaimLegacyLink(
+		ctx context.Context,
+		contactID, fromProfileID, toProfileID, verificationID string,
+		fact *outbox.Event,
+	) error
 }
 
 func NewContactBusiness(_ context.Context, cfg *config.ProfileConfig, dek *config.DEK,
@@ -378,6 +393,38 @@ func (cb *contactBusiness) SpendVerificationAttempt(
 	return cb.verificationRepository.SpendAttempt(ctx, verificationID, limit)
 }
 
+func (cb *contactBusiness) MarkVerificationChecked(ctx context.Context, verificationID string) error {
+	return cb.verificationRepository.MarkChecked(ctx, verificationID)
+}
+
+func (cb *contactBusiness) SpendVerificationOnReclaim(ctx context.Context, verificationID string) (bool, error) {
+	return cb.verificationRepository.SpendOnReclaim(ctx, verificationID)
+}
+
+func (cb *contactBusiness) ReclaimOutcome(
+	ctx context.Context,
+	contactID, profileID string,
+) (repository.ReclaimOutcome, error) {
+	return cb.contactRepository.ReclaimOutcome(ctx, contactID, profileID, cb.signInService())
+}
+
+// signInService is the sign-in service's profile.
+func (cb *contactBusiness) signInService() string {
+	if cb.cfg == nil {
+		return ""
+	}
+	return cb.cfg.AuthenticationServiceProfileID
+}
+
+func (cb *contactBusiness) ReclaimLegacyLink(
+	ctx context.Context,
+	contactID, fromProfileID, toProfileID, verificationID string,
+	fact *outbox.Event,
+) error {
+	return cb.contactRepository.ReclaimLegacyLink(
+		ctx, contactID, fromProfileID, toProfileID, verificationID, cb.signInService(), fact)
+}
+
 func (cb *contactBusiness) GetVerification(
 	ctx context.Context,
 	verificationID string,
@@ -418,9 +465,14 @@ func (cb *contactBusiness) VerifyContact(
 	// only when that profile's person asked for it. A code a platform
 	// service issues (sign-in) carries the contact's own profile: empty for
 	// a pending contact, so checking it can never link the pending claim.
-	requestedBy := ""
-	if claims := security.ClaimsFromContext(ctx); claims != nil && !IsPlatformService(ctx) {
-		requestedBy, _ = claims.GetSubject()
+	requestedBy, issuedBy := "", ""
+	if claims := security.ClaimsFromContext(ctx); claims != nil {
+		subject, _ := claims.GetSubject()
+		if IsPlatformService(ctx) {
+			issuedBy = subject
+		} else {
+			requestedBy = subject
+		}
 	}
 	profileID := contact.ProfileID
 	if profileID == "" && requestedBy != "" && requestedBy == contact.PendingProfileID {
@@ -433,6 +485,7 @@ func (cb *contactBusiness) VerifyContact(
 		ExpiresAt:   expiryTime,
 		IssuedAt:    time.Now().UTC(),
 		RequestedBy: requestedBy,
+		IssuedBy:    issuedBy,
 	}
 
 	verification.GenID(ctx)

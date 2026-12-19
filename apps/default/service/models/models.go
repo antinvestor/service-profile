@@ -135,6 +135,9 @@ const (
 	ContactLinkedBeforeSources = "legacy"
 	// ContactLinkSourceKey names the link source in ContactObject.extra.
 	ContactLinkSourceKey = "link_source"
+	// ProfileSourceDirect is the src the sign-in service records on a
+	// profile it created for a sign-up by code.
+	ProfileSourceDirect = "direct"
 )
 
 func (c *Contact) DecryptDetail(decryptionKeyID string, decryptionKeyData []byte) (string, error) {
@@ -230,6 +233,13 @@ type Verification struct {
 	// platform service did. Only a code the waiting profile asked for can
 	// link a pending contact to it.
 	RequestedBy string `gorm:"type:varchar(50)" json:"requested_by"`
+	// IssuedBy is the platform service account (its profile id) that asked
+	// for the code; empty when a person did. Only that account may reclaim
+	// a contact with it.
+	IssuedBy string `gorm:"type:varchar(50)" json:"issued_by"`
+	// ReclaimedAt is when the verification was spent giving its contact
+	// back to the person who checked it; a verification is spent once.
+	ReclaimedAt *time.Time `json:"-"`
 }
 
 // VerificationRequestCount counts the codes issued for one key (a contact or

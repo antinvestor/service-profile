@@ -83,6 +83,22 @@ func (vr *verificationRepository) ExpireEarlier(ctx context.Context, contactID s
 		Updates(map[string]any{"expires_at": now, "modified_at": now}).Error
 }
 
+func (vr *verificationRepository) MarkChecked(ctx context.Context, verificationID string) error {
+	now := time.Now().UTC()
+	return vr.Pool().DB(ctx, false).Table("verifications").
+		Where("id = ? AND deleted_at IS NULL", verificationID).
+		Where("verified_at IS NULL OR verified_at < ?", time.Unix(0, 0).UTC()).
+		Updates(map[string]any{"verified_at": now, "modified_at": now}).Error
+}
+
+func (vr *verificationRepository) SpendOnReclaim(ctx context.Context, verificationID string) (bool, error) {
+	now := time.Now().UTC()
+	res := vr.Pool().DB(ctx, false).Table("verifications").
+		Where("id = ? AND reclaimed_at IS NULL AND deleted_at IS NULL", verificationID).
+		Updates(map[string]any{"reclaimed_at": now, "modified_at": now})
+	return res.RowsAffected == 1, res.Error
+}
+
 // RequestLimit is one counter a code request must fit under.
 type RequestLimit struct {
 	Key       string

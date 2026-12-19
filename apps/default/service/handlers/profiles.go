@@ -571,6 +571,28 @@ func (ps *ProfileServer) CheckVerification(
 	}, nil
 }
 
+// ReclaimContact gives a contact whose link was never proven to the person
+// who has just checked a code the calling platform service sent to it.
+func (ps *ProfileServer) ReclaimContact(
+	ctx context.Context,
+	request *profilev1.ReclaimContactRequest,
+) (*profilev1.ReclaimContactResponse, error) {
+	if err := authorizePlatformService(ctx); err != nil {
+		return nil, err
+	}
+	profileObj, err := ps.profileBusiness.ReclaimContact(
+		ctx, request.GetContactId(), request.GetVerificationId(), request.GetProperties().AsMap())
+	if err != nil {
+		return nil, errorutil.CleanErr(err)
+	}
+
+	auditlib.WithResource(ctx, auditlib.ResourceContact, request.GetContactId())
+	auditlib.WithAction(ctx, auditlib.ActionTransfer)
+	auditlib.WithTarget(ctx, profileObj.GetId())
+
+	return &profilev1.ReclaimContactResponse{Data: profileObj}, nil
+}
+
 func (ps *ProfileServer) RemoveContact(
 	ctx context.Context,
 	request *profilev1.RemoveContactRequest,
