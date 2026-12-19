@@ -1111,7 +1111,7 @@ paths:
         - Contacts
         - profile.v1.ProfileService
       summary: Reclaim a contact
-      description: 'Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code: it stays where it is when its profile was created with it or holds no other contact, and otherwise moves to a new profile for them. Platform services only.'
+      description: Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code. It stays where it is when its profile was provably created with it at sign-up, and moves to a new profile for them when the profile was provably created with another contact; otherwise it is refused for support to resolve. Only the service account that issued the code may call it.
       operationId: reclaimContact
       parameters:
         - name: Connect-Protocol-Version
@@ -1146,7 +1146,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/profile.v1.ReclaimContactResponse'
       x-required-permissions:
-        - contact_manage
+        - contact_reclaim
   /profile.v1.ProfileService/RemoveContact:
     post:
       tags:

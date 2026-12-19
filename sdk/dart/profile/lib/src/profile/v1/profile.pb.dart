@@ -4896,13 +4896,14 @@ class ProfileServiceApi {
 
   /// ReclaimContact gives a contact back to the person who has just proven
   /// they control it, when its link to a profile was made before link
-  /// sources were recorded and never proven. When the profile was created
-  /// with the contact, or holds no other contact, the link is confirmed in
-  /// place. Otherwise the contact was added later: it moves to a new profile
-  /// for that person, and the profile it left is told through its other
-  /// contacts. Either way the change is recorded as a
-  /// profile.contact_reclaimed fact. Platform services only (the sign-in
-  /// service, after a code it issued was checked).
+  /// sources were recorded and never proven. It acts only on proof: the link
+  /// is confirmed in place when the profile was provably created with the
+  /// contact at sign-up; the contact moves to a new profile for that person
+  /// when the profile was provably created with a different contact, and the
+  /// profile it left is told through its other contacts. Anything else is
+  /// refused with FailedPrecondition, for support to resolve. Either change
+  /// is recorded as a profile.contact_reclaimed fact. Only the service
+  /// account that issued the checked code may call it.
   $async.Future<ReclaimContactResponse> reclaimContact(
           $pb.ClientContext? ctx, ReclaimContactRequest request) =>
       _client.invoke<ReclaimContactResponse>(ctx, 'ProfileService',

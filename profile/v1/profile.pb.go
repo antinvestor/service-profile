@@ -4034,7 +4034,7 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\x06MEMBER\x10\x00\x12\x0e\n" +
 	"\n" +
 	"AFFILIATED\x10\x01\x12\x10\n" +
-	"\fBLACK_LISTED\x10\x022\xac>\n" +
+	"\fBLACK_LISTED\x10\x022\xbc?\n" +
 	"\x0eProfileService\x12\xf1\x01\n" +
 	"\aGetById\x12\x1a.profile.v1.GetByIdRequest\x1a\x1b.profile.v1.GetByIdResponse\"\xac\x01\xbaG\x93\x01\n" +
 	"\bProfiles\x12\x11Get profile by ID\x1adRetrieves a complete profile by its unique identifier including contacts, addresses, and properties.*\x0egetProfileById\x82\xb5\x18\x0e\n" +
@@ -4073,10 +4073,10 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\x0econtact_manage\x12\xaa\x02\n" +
 	"\x11CheckVerification\x12$.profile.v1.CheckVerificationRequest\x1a%.profile.v1.CheckVerificationResponse\"\xc7\x01\xbaG\xaf\x01\n" +
 	"\bContacts\x12\x17Check verification code\x1awVerifies a contact by checking the provided verification code. Tracks verification attempts and returns success status.*\x11checkVerification\x82\xb5\x18\x10\n" +
-	"\x0econtact_manage\x12\xb3\x03\n" +
-	"\x0eReclaimContact\x12!.profile.v1.ReclaimContactRequest\x1a\".profile.v1.ReclaimContactResponse\"\xd9\x02\xbaG\xc1\x02\n" +
-	"\bContacts\x12\x11Reclaim a contact\x1a\x91\x02Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code: it stays where it is when its profile was created with it or holds no other contact, and otherwise moves to a new profile for them. Platform services only.*\x0ereclaimContact\x82\xb5\x18\x10\n" +
-	"\x0econtact_manage\x12\xf6\x01\n" +
+	"\x0econtact_manage\x12\xb2\x04\n" +
+	"\x0eReclaimContact\x12!.profile.v1.ReclaimContactRequest\x1a\".profile.v1.ReclaimContactResponse\"\xd8\x03\xbaG\xbf\x03\n" +
+	"\bContacts\x12\x11Reclaim a contact\x1a\x8f\x03Gives a contact whose link to a profile was never proven to the person who has just proven control of it with a code. It stays where it is when its profile was provably created with it at sign-up, and moves to a new profile for them when the profile was provably created with another contact; otherwise it is refused for support to resolve. Only the service account that issued the code may call it.*\x0ereclaimContact\x82\xb5\x18\x11\n" +
+	"\x0fcontact_reclaim\x12\xf6\x01\n" +
 	"\rRemoveContact\x12 .profile.v1.RemoveContactRequest\x1a!.profile.v1.RemoveContactResponse\"\x9f\x01\xbaG\x87\x01\n" +
 	"\bContacts\x12\x0eRemove contact\x1a\\Removes a contact from a profile. The contact is disassociated but may remain in the system.*\rremoveContact\x82\xb5\x18\x10\n" +
 	"\x0econtact_manage\x12\xa8\x02\n" +
@@ -4114,8 +4114,8 @@ const file_profile_v1_profile_proto_rawDesc = "" +
 	"\x0faccount_resolve\x90\x02\x01\x12\x9d\x03\n" +
 	"\x10EnsureBotProfile\x12#.profile.v1.EnsureBotProfileRequest\x1a$.profile.v1.EnsureBotProfileResponse\"\xbd\x02\xbaG\x9e\x02\n" +
 	"\bProfiles\x12&Ensure a service account's bot profile\x1a\xd7\x01Creates the bot profile under the given id when it is missing and returns it; returns the existing bot profile otherwise. Refuses an id held by a profile that is not a bot. Granted to tenancy's service account only.*\x10ensureBotProfile\x82\xb5\x18\x14\n" +
-	"\x12bot_profile_ensure\x90\x02\x02\x1a\xb6\x05\x82\xb5\x18\xb1\x05\n" +
-	"\x0fservice_profile\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x12\x0faccount_resolve\x12\x12bot_profile_ensure\x1ad\b\x01\x12\fprofile_view\x12\x0eprofile_create\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x12\x13relationship_manage\x1ad\b\x02\x12\fprofile_view\x12\x0eprofile_create\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x12\x13relationship_manage\x1a1\b\x03\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x1a\"\b\x04\x12\vroster_view\x12\x11relationship_view\x1a\xb4\x01\b\x06\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x12\x0faccount_resolveB\xad\x06\xbaG\x85\x05\x12\xd9\x04\n" +
+	"\x12bot_profile_ensure\x90\x02\x02\x1a\xc7\x05\x82\xb5\x18\xc2\x05\n" +
+	"\x0fservice_profile\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x12\x0faccount_resolve\x12\x12bot_profile_ensure\x12\x0fcontact_reclaim\x1ad\b\x01\x12\fprofile_view\x12\x0eprofile_create\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x12\x13relationship_manage\x1ad\b\x02\x12\fprofile_view\x12\x0eprofile_create\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x12\x13relationship_manage\x1a1\b\x03\x12\vroster_view\x12\rroster_manage\x12\x11relationship_view\x1a\"\b\x04\x12\vroster_view\x12\x11relationship_view\x1a\xb4\x01\b\x06\x12\fprofile_view\x12\x0eprofile_create\x12\x0eprofile_update\x12\rprofile_merge\x12\x0econtact_manage\x12\vroster_view\x12\rroster_manage\x12\x0eaddress_manage\x12\x11relationship_view\x12\x13relationship_manage\x12\x0faccount_resolveB\xad\x06\xbaG\x85\x05\x12\xd9\x04\n" +
 	"\x0fProfile Service\x12\x98\x03The Profile Service manages user and entity profiles including persons, institutions, and bots. It provides comprehensive profile management with contact verification (email, phone), roster management for user contact lists, relationship tracking between profiles, and address management with geocoding support. The service supports profile merging, communication preferences, and hierarchical relationships.\"X\n" +
 	"\x10Ant Investor Ltd\x12.https://github.com/antinvestor/service-profile\x1a\x14info@antinvestor.com*I\n" +
 	"\x0eApache License\x127https://github.com/antinvestor/apis/blob/master/LICENSE2\x06v1.1.0*':%\n" +
