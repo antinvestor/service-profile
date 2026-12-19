@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Scope parameters for filtering settings by object type, instance, and language.
 class SettingsScope {

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// The detected type of a setting value.
 enum SettingValueType { text, number, boolean, json }
@@ -250,9 +250,8 @@ class _SettingValueEditorState extends State<SettingValueEditor> {
                     onPressed: () {
                       try {
                         final parsed = json.decode(_controller.text.trim());
-                        final formatted = const JsonEncoder.withIndent(
-                          '  ',
-                        ).convert(parsed);
+                        final formatted = const JsonEncoder.withIndent('  ')
+                            .convert(parsed);
                         _controller.text = formatted;
                         widget.onChanged(formatted);
                         setState(() => _jsonError = null);

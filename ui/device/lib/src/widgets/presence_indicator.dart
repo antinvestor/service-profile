@@ -1,5 +1,5 @@
 import 'package:antinvestor_api_device/antinvestor_api_device.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A small coloured dot indicating device presence status.
 ///
@@ -78,10 +78,8 @@ class PresenceIndicator extends StatelessWidget {
         const SizedBox(width: 6),
         Text(
           _label(),
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: _color(),
-            fontWeight: FontWeight.w600,
-          ),
+          style: Theme.of(context).textTheme.labelSmall
+              ?.copyWith(color: _color(), fontWeight: FontWeight.w600),
         ),
       ],
     );

@@ -1,5 +1,5 @@
 import 'package:antinvestor_api_device/antinvestor_api_device.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/presence_by_profile_provider.dart';

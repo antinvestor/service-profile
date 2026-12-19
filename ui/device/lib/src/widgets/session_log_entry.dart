@@ -1,5 +1,5 @@
 import 'package:antinvestor_api_device/antinvestor_api_device.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A widget displaying a single device session log entry with IP,
 /// user agent, OS, and timestamp information.
