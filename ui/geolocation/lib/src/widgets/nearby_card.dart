@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Card showing a nearby entity name and distance.
 class NearbyCard extends StatelessWidget {

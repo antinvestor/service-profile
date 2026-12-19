@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:antinvestor_api_device/antinvestor_api_device.dart';
 import 'package:antinvestor_ui_core/widgets/admin_entity_list_page.dart';
 import 'package:antinvestor_ui_core/widgets/error_helpers.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/device_key_providers.dart';

@@ -1,5 +1,5 @@
 import 'package:antinvestor_api_device/antinvestor_api_device.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A tile displaying a device key with type badge, ID preview,
 /// active status, and expiry info.

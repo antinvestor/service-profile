@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:antinvestor_api_geolocation/antinvestor_api_geolocation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/area_providers.dart';

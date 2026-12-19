@@ -1,5 +1,5 @@
 import 'package:antinvestor_api_geolocation/antinvestor_api_geolocation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Chip showing a subject assigned to a route with optional remove action.
 class RouteAssignmentChip extends StatelessWidget {
