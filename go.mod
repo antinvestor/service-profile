@@ -1,57 +1,51 @@
 module github.com/antinvestor/service-profile
 
-go 1.26.1
-
-toolchain go1.26.9
+go 1.27.5
 
 require (
-	buf.build/gen/go/antinvestor/common/protocolbuffers/go v1.36.12-20260509050709-3f270876dbf3.2
-	buf.build/gen/go/antinvestor/device/connectrpc/go/v2 v2.0.2-20261103174907-d09c83fb6854.1
-	buf.build/gen/go/antinvestor/device/protocolbuffers/go v1.36.12-20261103174907-d09c83fb6854.2
-	buf.build/gen/go/antinvestor/notification/connectrpc/go/v2 v2.0.2-20261130211919-586ddff1551f.1
-	buf.build/gen/go/antinvestor/notification/protocolbuffers/go v1.36.12-20261130211919-586ddff1551f.2
-	buf.build/gen/go/antinvestor/profile/connectrpc/go/v2 v2.2.0-20261219010451-32a153cadc52.1
-	buf.build/gen/go/antinvestor/settingz/connectrpc/go/v2 v2.1.0-20261210075028-497a40a6902c.1
-	buf.build/gen/go/antinvestor/settingz/protocolbuffers/go v1.36.12-20261210075028-497a40a6902c.2
+	buf.build/gen/go/antinvestor/common/protocolbuffers/go v1.36.12-20261210190408-e1a7c9965ee3.2
+	buf.build/gen/go/antinvestor/device/connectrpc/go/v2 v2.2.0-20261219044045-644ab83fd8a6.1
+	buf.build/gen/go/antinvestor/device/protocolbuffers/go v1.36.12-20261219044045-644ab83fd8a6.2
+	buf.build/gen/go/antinvestor/notification/connectrpc/go/v2 v2.2.0-20261219001158-e027451ab335.1
+	buf.build/gen/go/antinvestor/notification/protocolbuffers/go v1.36.12-20261219001158-e027451ab335.2
+	buf.build/gen/go/antinvestor/profile/connectrpc/go/v2 v2.2.0-20261219044045-f90d94f7f3d9.1
+	buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261219044045-f90d94f7f3d9.2
+	buf.build/gen/go/antinvestor/settingz/connectrpc/go/v2 v2.2.0-20261219044045-9a0ca38302c3.1
+	buf.build/gen/go/antinvestor/settingz/protocolbuffers/go v1.36.12-20261219044045-9a0ca38302c3.2
 	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20261204210525-474a40234d2e.2
 	buf.build/gen/go/gnostic/gnostic/protocolbuffers/go v1.36.12-20230414000709-087bc8072ce4.2
+	buf.build/go/protovalidate v1.4.1
 	connectrpc.com/connect/v2 v2.2.0
 	firebase.google.com/go/v4 v4.23.0
 	github.com/antinvestor/common/audit v0.1.1
 	github.com/antinvestor/common/freshlogin v0.1.0
-	github.com/antinvestor/common/v3 v3.0.2
-	github.com/antinvestor/service-trustage v0.6.8
+	github.com/antinvestor/common/v3 v3.2.0
+	github.com/antinvestor/service-trustage v0.6.10
+	github.com/caarlos0/env/v11 v11.4.2
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/mssola/user_agent v0.6.0
 	github.com/pitabwire/frame/v3 v3.0.9
 	github.com/pitabwire/util v0.9.1
+	github.com/rs/xid v1.6.0
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/ttacon/libphonenumber v1.2.1
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/sdk/metric v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/sync v0.25.0
-	google.golang.org/grpc v1.85.0
+	golang.org/x/text v0.45.0
+	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	gorm.io/gorm v1.31.2
 )
 
 require (
 	buf.build/gen/go/antinvestor/audit/connectrpc/go/v2 v2.0.2-20260929093104-d5d34f953660.1 // indirect
-	cel.dev/cel-go v0.33.4 // indirect
-	connectrpc.com/connect v1.21.1 // indirect
-	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
-	github.com/coder/websocket v1.8.15 // indirect
-	github.com/pandatix/go-abnf v0.5.5 // indirect
-	go.opentelemetry.io/proto/slim/otlp v1.11.1 // indirect
-)
-
-require (
 	buf.build/gen/go/antinvestor/audit/protocolbuffers/go v1.36.12-20260929093104-d5d34f953660.2 // indirect
-	buf.build/gen/go/antinvestor/profile/protocolbuffers/go v1.36.12-20261219010451-32a153cadc52.2
-	buf.build/go/protovalidate v1.4.1
+	cel.dev/cel-go v0.33.4 // indirect
 	cel.dev/expr v0.26.0 // indirect
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.24.5 // indirect
@@ -64,6 +58,7 @@ require (
 	cloud.google.com/go/pubsub v1.52.0 // indirect
 	cloud.google.com/go/pubsub/v2 v2.9.0 // indirect
 	cloud.google.com/go/storage v1.71.1 // indirect
+	connectrpc.com/connect v1.21.1 // indirect
 	connectrpc.com/otelconnect v0.12.0 // indirect
 	dario.cat/mergo v1.0.2 // indirect
 	github.com/Azure/go-ansiterm v0.0.0-20261008234032-65faa4be4f89 // indirect
@@ -74,10 +69,11 @@ require (
 	github.com/Microsoft/go-winio v0.6.4 // indirect
 	github.com/antlr4-go/antlr/v4 v4.13.1 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
-	github.com/caarlos0/env/v11 v11.4.2
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
+	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
+	github.com/coder/websocket v1.8.15 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
 	github.com/containerd/log v0.2.0 // indirect
@@ -87,7 +83,7 @@ require (
 	github.com/docker/go-connections v0.8.2 // indirect
 	github.com/docker/go-units v0.5.0 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
-	github.com/envoyproxy/go-control-plane/envoy v1.40.0 // indirect
+	github.com/envoyproxy/go-control-plane/envoy v1.40.1-0.20261014170222-9c4befd3c419 // indirect
 	github.com/envoyproxy/protoc-gen-validate v1.3.3 // indirect
 	github.com/exaring/otelpgx v0.14.0 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
@@ -129,6 +125,7 @@ require (
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/ory/keto/proto v0.13.0-alpha.0.0.20260420082854-eb334a7a5cf0 // indirect
+	github.com/pandatix/go-abnf v0.5.5 // indirect
 	github.com/panjf2000/ants/v2 v2.12.1 // indirect
 	github.com/pitabwire/natspubsub v0.8.6 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
@@ -138,7 +135,6 @@ require (
 	github.com/prometheus/common v0.74.0 // indirect
 	github.com/prometheus/otlptranslator v1.0.0 // indirect
 	github.com/prometheus/procfs v0.23.0 // indirect
-	github.com/rs/xid v1.6.0
 	github.com/shirou/gopsutil/v4 v4.26.11 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/spiffe/go-spiffe/v2 v2.10.0 // indirect
@@ -175,15 +171,14 @@ require (
 	go.opentelemetry.io/otel/sdk v1.48.0 // indirect
 	go.opentelemetry.io/otel/sdk/log v1.48.0 // indirect
 	go.opentelemetry.io/proto/otlp v1.11.1 // indirect
+	go.opentelemetry.io/proto/slim/otlp v1.11.1 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	gocloud.dev v0.50.0 // indirect
-	golang.org/x/crypto v0.60.0
 	golang.org/x/exp v0.0.0-20261113113407-e3970619a1a4 // indirect
-	golang.org/x/net v0.63.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/text v0.44.0
 	golang.org/x/time v0.16.0 // indirect
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 	google.golang.org/api v0.317.0 // indirect
