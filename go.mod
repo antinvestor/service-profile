@@ -5,7 +5,7 @@ go 1.26.1
 toolchain go1.26.9
 
 require (
-	buf.build/gen/go/antinvestor/common/protocolbuffers/go v1.36.12-20260509050709-3f270876dbf3.2
+	buf.build/gen/go/antinvestor/common/protocolbuffers/go v1.36.12-20261210190408-e1a7c9965ee3.2
 	buf.build/gen/go/antinvestor/device/connectrpc/go/v2 v2.0.2-20261103174907-d09c83fb6854.1
 	buf.build/gen/go/antinvestor/device/protocolbuffers/go v1.36.12-20261103174907-d09c83fb6854.2
 	buf.build/gen/go/antinvestor/notification/connectrpc/go/v2 v2.0.2-20261130211919-586ddff1551f.1
