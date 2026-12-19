@@ -2,7 +2,7 @@ import 'package:antinvestor_api_common/antinvestor_api_common.dart' as common;
 import 'package:antinvestor_api_profile/antinvestor_api_profile.dart';
 import 'package:antinvestor_ui_core/widgets/profile_badge.dart';
 import 'package:antinvestor_ui_core/widgets/state_badge.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'profile_type_badge.dart';
 

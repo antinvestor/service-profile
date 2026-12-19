@@ -1,3 +1,16 @@
+## 0.6.0
+
+- **New:** `package:antinvestor_ui_profile/my_profile.dart`, the signed-in
+  person's own profile for any app: `MyProfileSetupScreen`,
+  `MyProfileEditScreen`, `ProfilePhotoSection`, `ProfileImagePicker`,
+  `CachedProfileAvatar`, `MyProfileRepository` and `myProfileProvider`, and
+  `PublicImages` to upload and delete any picture that opens by its link,
+  without the location or other details the camera saved in it. An app
+  connects it by overriding `myProfileRepositoryProvider`. On Android, add
+  `com.yalantis.ucrop.UCropActivity` to the manifest for cropping.
+- **Breaking:** moves to `antinvestor_ui_core` 0.10.0, `material_ui` and
+  `go_router` 18. Needs Flutter 3.47 or later.
+
 ## 0.5.0
 
 - Move to `antinvestor_ui_core` 0.9.0 (partition configuration wizard).

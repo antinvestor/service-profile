@@ -1,5 +1,5 @@
 import 'package:antinvestor_api_profile/antinvestor_api_profile.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A list tile for displaying a [ContactObject].
 class ContactListTile extends StatelessWidget {
