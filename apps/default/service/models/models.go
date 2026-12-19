@@ -135,6 +135,9 @@ const (
 	ContactLinkedBeforeSources = "legacy"
 	// ContactLinkSourceKey names the link source in ContactObject.extra.
 	ContactLinkSourceKey = "link_source"
+	// ProfileSourceDirect is the src the sign-in service records on a
+	// profile it created for a sign-up by code.
+	ProfileSourceDirect = "direct"
 )
 
 func (c *Contact) DecryptDetail(decryptionKeyID string, decryptionKeyData []byte) (string, error) {

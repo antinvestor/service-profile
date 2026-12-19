@@ -353,6 +353,22 @@ func (s *ProfileChangeSuite) TestReclaimActsOnlyOnProof() {
 				f.setLink(ctx, id, profileID, models.ContactLinkedBeforeSources)
 				return profileID, id
 			}},
+			{"the sign-up contact of an identity-provider sign-up", func(_ *testing.T) (string, string) {
+				// A provider sign-up checks no code; a code checked for the
+				// contact just before is a coincidence, not proof.
+				detail, id := f.newContact(ctx, "provider")
+				f.signInCode(ctx, id)
+				profileID := f.createdBy(ctx, f.signIn, detail, map[string]any{"src": "google"})
+				f.setLink(ctx, id, profileID, models.ContactLinkedBeforeSources)
+				return profileID, id
+			}},
+			{"a sign-up code issued after the profile was created", func(t *testing.T) (string, string) {
+				profileID, id := f.signUp(ctx)
+				at := f.createdAt(profileID)
+				require.NoError(t, f.db.Exec("UPDATE verifications SET verified_at = ?, issued_at = ? WHERE contact_id = ?",
+					at.Add(-time.Minute), at.Add(repository.CreatedAtPrecision+time.Second), id).Error)
+				return profileID, id
+			}},
 			{"a profile whose src changed later", func(t *testing.T) (string, string) {
 				profileID, id := f.signUp(ctx)
 				entry := &models.PropertyEntry{ProfileID: profileID, Key: "src", Value: "google"}

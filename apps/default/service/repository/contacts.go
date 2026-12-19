@@ -262,8 +262,10 @@ func reclaimOutcome(tx *gorm.DB, contactID, profileID, signInService string) (Re
 // creationContacts lists the profile's linked contacts that provably
 // created it at sign-up. That needs all of:
 //   - the sign-in service created the profile (created_by is stamped by the
-//     server from the caller's token) and recorded how in src, which was
-//     never changed afterwards;
+//     server from the caller's token) for a sign-up by code (src is
+//     "direct"), and src was never changed afterwards. An identity-provider
+//     sign-up checks no code, so a code checked near its creation proves
+//     nothing about it;
 //   - a code issued for the contact while it belonged to no profile (a
 //     sign-up code: profile_id is empty) was checked in the CreationCodeBefore
 //     before the profile was created, and issued before it;
@@ -282,7 +284,7 @@ func creationContacts(tx *gorm.DB, profileID, signInService string) ([]string, e
 	}
 	if err := tx.Table("profiles").Select("created_at").
 		Where("id = ? AND deleted_at IS NULL AND created_by = ?", profileID, signInService).
-		Where("coalesce(properties->>'src', '') <> ''").
+		Where("properties->>'src' = ?", models.ProfileSourceDirect).
 		Where("NOT EXISTS (SELECT 1 FROM property_entries pe WHERE pe.profile_id = profiles.id AND pe.key = 'src')").
 		Find(&profiles).Error; err != nil {
 		return nil, err
