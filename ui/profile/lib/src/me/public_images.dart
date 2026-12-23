@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:antinvestor_api_files/antinvestor_api_files.dart' as files;
 import 'package:fixnum/fixnum.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 
 import 'profile_image_picker.dart';
@@ -84,6 +85,17 @@ class PublicImages {
     // The server ignores the host part; other apps expect this one.
     final host = Uri.parse(filesUrl).host;
     return '${_base(filesUrl)}$host/${stored.mediaId}';
+  }
+
+  /// Copies [url] into the disk cache [CachedProfileAvatar] reads, so the
+  /// photo also shows when the device is offline. Best effort.
+  Future<void> warm(String? url) async {
+    if (url == null || !url.startsWith('http')) return;
+    try {
+      await DefaultCacheManager().getSingleFile(url);
+    } catch (_) {
+      // Offline or a broken link: the avatar falls back to initials.
+    }
   }
 
   /// Deletes the picture at [url], so its link stops working. Other links are
