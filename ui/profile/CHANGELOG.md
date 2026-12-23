@@ -1,3 +1,11 @@
+## 0.6.1
+
+- **New:** `profileErrorText()` turns a failed profile call into the server's
+  code and message, instead of one generic "check your connection" line in
+  the setup and edit screens.
+- **New:** `PublicImages.warm(url)` copies a picture into the disk cache that
+  `CachedProfileAvatar` reads, so an app can keep avatars available offline.
+
 ## 0.6.0
 
 - **New:** `package:antinvestor_ui_profile/my_profile.dart`, the signed-in
