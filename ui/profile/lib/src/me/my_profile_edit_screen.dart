@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'my_profile_repository.dart';
+import 'profile_errors.dart';
 import 'profile_image_picker.dart';
 import 'profile_photo_section.dart';
 
@@ -92,7 +93,7 @@ class _MyProfileEditScreenState extends ConsumerState<MyProfileEditScreen> {
     } catch (e) {
       debugPrint('Could not save the profile: $e');
       if (mounted) {
-        _show('Could not save your profile. Check your connection.');
+        _show('Could not save your profile: ${profileErrorText(e)}');
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);

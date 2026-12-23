@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'my_profile_repository.dart';
+import 'profile_errors.dart';
 import 'profile_image_picker.dart';
 
 /// First step after signing in: add a photo.
@@ -76,10 +77,8 @@ class _MyProfileSetupScreenState extends ConsumerState<MyProfileSetupScreen> {
     } catch (e) {
       debugPrint('Could not save the profile: $e');
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Could not save your photo. Check your connection and try again.',
-          ),
+        SnackBar(
+          content: Text('Could not save your photo: ${profileErrorText(e)}'),
         ),
       );
     } finally {

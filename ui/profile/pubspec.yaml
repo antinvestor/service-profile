@@ -2,7 +2,7 @@ name: antinvestor_ui_profile
 description: >
   Profile management UI library for Antinvestor. Embeddable screens and widgets
   for profiles, contacts, addresses, relationships, and roster management.
-version: 0.6.0
+version: 0.6.1
 repository: https://github.com/antinvestor/service-profile
 homepage: https://github.com/antinvestor/service-profile/tree/main/ui/profile
 issue_tracker: https://github.com/antinvestor/service-profile/issues
@@ -24,6 +24,7 @@ dependencies:
   antinvestor_api_profile: ^2.0.0
   antinvestor_api_files: ^2.0.0
   cached_network_image: ^4.1.2
+  flutter_cache_manager: ^3.4.0
   fixnum: ^1.1.1
   flutter_image_compress: ^2.5.1
   image_cropper: ^14.0.0
