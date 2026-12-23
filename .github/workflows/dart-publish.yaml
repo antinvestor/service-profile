@@ -1,13 +1,17 @@
-name: Publish Dart SDK to pub.dev
+name: Publish Dart packages to pub.dev
 on:
   push:
     tags:
+      # SDK packages: sdk/dart/{package}
       - 'dart/*/v[0-9]+.[0-9]+.[0-9]+*'
+      # UI packages (Flutter): ui/{package}
+      - 'ui/*/v[0-9]+.[0-9]+.[0-9]+*'
 
 jobs:
   resolve:
     runs-on: ubuntu-latest
     outputs:
+      kind: ${{ steps.extract.outputs.kind }}
       package: ${{ steps.extract.outputs.package }}
       working_dir: ${{ steps.extract.outputs.working_dir }}
     steps:
@@ -15,21 +19,57 @@ jobs:
       - id: extract
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
-          # Tag format: dart/{package}/v{version}
+          # Tag format: {dart|ui}/{package}/v{version}
+          KIND=$(echo "$TAG" | cut -d'/' -f1)
           PACKAGE=$(echo "$TAG" | cut -d'/' -f2)
-          DIR="sdk/dart/$PACKAGE"
+          VERSION=$(echo "$TAG" | cut -d'/' -f3 | sed 's/^v//')
+          if [ "$KIND" = "ui" ]; then
+            DIR="ui/$PACKAGE"
+          else
+            DIR="sdk/dart/$PACKAGE"
+          fi
           if [ ! -f "$DIR/pubspec.yaml" ]; then
             echo "No pubspec.yaml found at $DIR for tag $TAG"
             exit 1
           fi
+          PUBVER=$(grep -E '^version:' "$DIR/pubspec.yaml" | awk '{print $2}' | cut -d+ -f1)
+          if [ "$PUBVER" != "$VERSION" ]; then
+            echo "::error::tag $TAG does not match $DIR/pubspec.yaml version $PUBVER"
+            exit 1
+          fi
+          echo "kind=$KIND" >> $GITHUB_OUTPUT
           echo "package=$PACKAGE" >> $GITHUB_OUTPUT
           echo "working_dir=$DIR" >> $GITHUB_OUTPUT
-          echo "Publishing $PACKAGE from $DIR (tag: $TAG)"
+          echo "Publishing $PACKAGE ($DIR) version $VERSION (tag: $TAG)"
 
+  # SDK packages are pure Dart: the reusable workflow handles OIDC and pub.
   publish:
     needs: resolve
+    if: needs.resolve.outputs.kind == 'dart'
     permissions:
       id-token: write
-    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1.9.0
+    uses: dart-lang/setup-dart/.github/workflows/publish.yml@v1.8.2
     with:
       working-directory: ${{ needs.resolve.outputs.working_dir }}
+
+  # UI packages depend on Flutter, so they need the Flutter SDK; pub still
+  # exchanges the GitHub OIDC token for a pub.dev token on its own.
+  publish-ui:
+    needs: resolve
+    if: needs.resolve.outputs.kind == 'ui'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Dependencies
+        working-directory: ${{ needs.resolve.outputs.working_dir }}
+        run: flutter pub get
+      - name: Publish to pub.dev
+        working-directory: ${{ needs.resolve.outputs.working_dir }}
+        run: flutter pub publish --force
