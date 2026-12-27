@@ -16,9 +16,11 @@ package business
 
 import (
 	"context"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3/data"
@@ -43,9 +45,46 @@ const PropertyPreferredCurrency = "preferred_currency"
 // clears it.
 const PropertyPreferredLanguage = "preferred_language"
 
+// Institution (company) profile property keys. They reuse the person
+// display name/avatar keys so profile widgets and resolvers render an
+// institution's name and logo without special cases, and add the details a
+// job seeker needs to recognise the brand.
+const (
+	// PropertyCompanyName is the institution's display name (au_name).
+	PropertyCompanyName = "au_name"
+	// PropertyCompanyLogo is the logo URL: https:// or mxc:// (au_avater_uri).
+	PropertyCompanyLogo = "au_avater_uri"
+	// PropertyCompanyDescription is the plain-text company description.
+	PropertyCompanyDescription = "description"
+	// PropertyCompanyWebsite is the company's http(s) website.
+	PropertyCompanyWebsite = "website"
+	// PropertyCompanyIndustry is the company's industry or sector.
+	PropertyCompanyIndustry = "industry"
+	// PropertyCompanyCountry is the ISO 3166-1 alpha-2 country of operation.
+	PropertyCompanyCountry = "country"
+	// PropertyCompanyCity is the city the company operates from.
+	PropertyCompanyCity = "city"
+	// PropertyExternalRef is a caller-owned stable reference that makes
+	// creating a profile idempotent: creating another profile with the same
+	// external_ref returns the existing one. It is immutable.
+	PropertyExternalRef = "external_ref"
+)
+
+const (
+	companyNameMinLength        = 2
+	companyNameMaxLength        = 100
+	companyDescriptionMaxLength = 2000
+	companyIndustryMaxLength    = 100
+	companyCityMaxLength        = 100
+	companyLogoMaxLength        = 500
+	companyWebsiteMaxLength     = 300
+)
+
 var (
-	iso3166Alpha2 = regexp.MustCompile(`^[A-Z]{2}$`)
-	iso4217Alpha3 = regexp.MustCompile(`^[A-Z]{3}$`)
+	iso3166Alpha2      = regexp.MustCompile(`^[A-Z]{2}$`)
+	iso4217Alpha3      = regexp.MustCompile(`^[A-Z]{3}$`)
+	externalRefPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$`)
+	mxcPattern         = regexp.MustCompile(`^mxc://[^/\s]+/[^/\s]+$`)
 )
 
 // validateProperties checks and normalises the typed profile properties in
@@ -56,6 +95,13 @@ func (pb *profileBusiness) validateProperties(ctx context.Context, props data.JS
 	}
 	if err := validatePreferences(props); err != nil {
 		return err
+	}
+	if raw, ok := props[PropertyExternalRef]; ok {
+		ref, err := validateExternalRef(raw)
+		if err != nil {
+			return err
+		}
+		props[PropertyExternalRef] = ref
 	}
 	raw, ok := props[PropertyJurisdiction]
 	if !ok {
@@ -81,6 +127,162 @@ func (pb *profileBusiness) validateProperties(ctx context.Context, props data.JS
 	}
 	props[PropertyJurisdiction] = code
 	return nil
+}
+
+// institutionPropertyValidators maps each company profile property to its
+// checker. Each checker receives the raw value and returns the normalised
+// value to store.
+func (pb *profileBusiness) institutionPropertyValidators() map[string]func(context.Context, any) (any, error) {
+	return map[string]func(context.Context, any) (any, error){
+		PropertyCompanyName: func(_ context.Context, raw any) (any, error) {
+			return validateCompanyName(raw)
+		},
+		PropertyCompanyLogo: func(_ context.Context, raw any) (any, error) {
+			return validateCompanyLogo(raw)
+		},
+		PropertyCompanyDescription: func(_ context.Context, raw any) (any, error) {
+			return validateCompanyText(raw, "description", companyDescriptionMaxLength, true)
+		},
+		PropertyCompanyWebsite: func(_ context.Context, raw any) (any, error) {
+			return validateCompanyWebsite(raw)
+		},
+		PropertyCompanyIndustry: func(_ context.Context, raw any) (any, error) {
+			return validateCompanyText(raw, "industry", companyIndustryMaxLength, false)
+		},
+		PropertyCompanyCity: func(_ context.Context, raw any) (any, error) {
+			return validateCompanyText(raw, "city", companyCityMaxLength, false)
+		},
+		PropertyCompanyCountry: func(ctx context.Context, raw any) (any, error) {
+			return pb.validateCompanyCountry(ctx, raw)
+		},
+	}
+}
+
+// validateInstitutionProperties checks and normalises the company profile
+// properties. Only the keys present in the patch are checked and rewritten,
+// so a partial update leaves the other stored fields alone.
+func (pb *profileBusiness) validateInstitutionProperties(ctx context.Context, props data.JSONMap) error {
+	for key, validate := range pb.institutionPropertyValidators() {
+		raw, ok := props[key]
+		if !ok {
+			continue
+		}
+		normalized, err := validate(ctx, raw)
+		if err != nil {
+			return err
+		}
+		props[key] = normalized
+	}
+	return nil
+}
+
+func validateCompanyName(raw any) (string, error) {
+	name, err := validateCompanyText(raw, "company name", companyNameMaxLength, false)
+	if err != nil {
+		return "", err
+	}
+	if n := len([]rune(name)); n < companyNameMinLength || n > companyNameMaxLength {
+		return "", connect.Errorf(connect.CodeInvalidArgument,
+			"company name must be %d-%d characters", companyNameMinLength, companyNameMaxLength)
+	}
+	return name, nil
+}
+
+func validateExternalRef(raw any) (string, error) {
+	ref, ok := raw.(string)
+	if !ok {
+		return "", connect.NewError(connect.CodeInvalidArgument, "external_ref must be text")
+	}
+	ref = strings.TrimSpace(ref)
+	if !externalRefPattern.MatchString(ref) {
+		return "", connect.NewError(connect.CodeInvalidArgument,
+			"external_ref must be 1-200 letters, digits, dots, colons, underscores or hyphens")
+	}
+	return ref, nil
+}
+
+func validateCompanyText(raw any, field string, limit int, multiline bool) (string, error) {
+	s, ok := raw.(string)
+	if !ok {
+		return "", connect.Errorf(connect.CodeInvalidArgument, "%s must be text", field)
+	}
+	s = strings.TrimSpace(s)
+	if len([]rune(s)) > limit {
+		return "", connect.Errorf(connect.CodeInvalidArgument, "%s must be at most %d characters", field, limit)
+	}
+	for _, r := range s {
+		if !unicode.IsControl(r) {
+			continue
+		}
+		if multiline && (r == '\n' || r == '\r' || r == '\t') {
+			continue
+		}
+		return "", connect.Errorf(connect.CodeInvalidArgument, "%s must not contain control characters", field)
+	}
+	return s, nil
+}
+
+func validateCompanyLogo(raw any) (string, error) {
+	logo, err := validateCompanyText(raw, "logo", companyLogoMaxLength, false)
+	if err != nil {
+		return "", err
+	}
+	if logo == "" {
+		return "", nil
+	}
+	if strings.HasPrefix(logo, "mxc://") {
+		if !mxcPattern.MatchString(logo) {
+			return "", connect.NewError(connect.CodeInvalidArgument, "logo mxc reference is invalid")
+		}
+		return logo, nil
+	}
+	u, parseErr := url.Parse(logo)
+	if parseErr != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return "", connect.NewError(connect.CodeInvalidArgument, "logo must be an https URL")
+	}
+	return logo, nil
+}
+
+func validateCompanyWebsite(raw any) (string, error) {
+	website, err := validateCompanyText(raw, "website", companyWebsiteMaxLength, false)
+	if err != nil {
+		return "", err
+	}
+	if website == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(website, " \t\r\n") {
+		return "", connect.NewError(connect.CodeInvalidArgument, "website must be a valid http(s) URL")
+	}
+	u, parseErr := url.Parse(website)
+	if parseErr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return "", connect.NewError(connect.CodeInvalidArgument, "website must be a valid http(s) URL")
+	}
+	return website, nil
+}
+
+func (pb *profileBusiness) validateCompanyCountry(ctx context.Context, raw any) (string, error) {
+	country, ok := raw.(string)
+	if !ok {
+		return "", connect.NewError(connect.CodeInvalidArgument, "country must be an ISO 3166-1 alpha-2 code")
+	}
+	country = strings.ToUpper(strings.TrimSpace(country))
+	if country == "" {
+		return "", nil
+	}
+	if !iso3166Alpha2.MatchString(country) {
+		return "", connect.Errorf(connect.CodeInvalidArgument,
+			"country %q is not an ISO 3166-1 alpha-2 country code", raw)
+	}
+	known, err := pb.addressBusiness.IsCountryISO2(ctx, country)
+	if err != nil {
+		return "", err
+	}
+	if !known {
+		return "", connect.Errorf(connect.CodeInvalidArgument,
+			"country %q is not a known ISO 3166-1 country", country)
+	}
+	return country, nil
 }
 
 // validatePreferences checks and canonicalises the preference properties.

@@ -24,6 +24,9 @@ type ProfileRepository interface {
 	// GetByHandle finds the profile holding a normalised handle, in any
 	// tenant, as GetByID does.
 	GetByHandle(ctx context.Context, handle string) (*models.Profile, error)
+	// GetByExternalRef finds the profile holding external_ref in its
+	// properties, in any tenant; nil when none does.
+	GetByExternalRef(ctx context.Context, ref string) (*models.Profile, error)
 	// HandleTaken reports whether any profile, deleted ones included, holds
 	// the handle: a handle is never reused.
 	HandleTaken(ctx context.Context, handle string) (bool, error)

@@ -1452,3 +1452,47 @@ func (s *ProfileChangeSuite) TestPendingClaimsAreExclusiveAndChecked() {
 		assert.Equal(t, first.profileID, f.storedContact(ctx, contactID).ProfileID)
 	})
 }
+
+// TestCompanyProfileWithoutContact: a platform service creates an institution
+// profile with company details and no contact; a person may not create a
+// contactless institution profile.
+func (s *ProfileChangeSuite) TestCompanyProfileWithoutContact() {
+	s.WithTestDependancies(s.T(), func(t *testing.T, dep *definition.DependencyOption) {
+		f := s.newChangeFixture(t, dep)
+		ctx := t.Context()
+
+		companyProps := props(t, map[string]any{
+			"au_name":      "Acme Dairies",
+			"website":      "https://acme.example",
+			"description":  "A dairy co-operative.",
+			"external_ref": "opportunities-ats:company:handler-acme",
+		})
+		created, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_INSTITUTION, Contact: "company-ref-acme", Properties: companyProps,
+		})
+		require.NoError(t, err)
+		require.Equal(t, profilev1.ProfileType_INSTITUTION, created.GetData().GetType())
+		require.Empty(t, created.GetData().GetContacts())
+
+		again, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_INSTITUTION, Contact: "company-ref-acme", Properties: companyProps,
+		})
+		require.NoError(t, err)
+		require.Equal(t, created.GetData().GetId(), again.GetData().GetId())
+
+		ownerProfile, err := f.client.Create(f.as(ctx, f.service), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_PERSON, Contact: randomEmail("company-owner"),
+		})
+		require.NoError(t, err)
+		owner := f.addPerson(ctx, ownerProfile.GetData().GetId(), f.homeTenant, f.homePart, authz.RoleOwner)
+		personProps := props(t, map[string]any{
+			"au_name":      "Person Made Co",
+			"external_ref": "opportunities-ats:company:handler-person-made",
+		})
+		_, err = f.client.Create(f.as(ctx, owner), &profilev1.CreateRequest{
+			Type: profilev1.ProfileType_INSTITUTION, Contact: "company-ref-person", Properties: personProps,
+		})
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err),
+			"a person cannot create a contactless company profile")
+	})
+}

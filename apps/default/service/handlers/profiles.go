@@ -296,7 +296,7 @@ func (ps *ProfileServer) Create(
 	ctx context.Context,
 	request *profilev1.CreateRequest,
 ) (*profilev1.CreateResponse, error) {
-	if err := ps.authorizeProfileCreate(ctx, request.GetContact()); err != nil {
+	if err := ps.authorizeProfileCreate(ctx, request.GetType(), request.GetContact()); err != nil {
 		return nil, err
 	}
 	profileObj, err := ps.profileBusiness.CreateProfile(ctx, request)

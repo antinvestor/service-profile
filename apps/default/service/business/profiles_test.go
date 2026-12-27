@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
+	"connectrpc.com/connect/v2"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/data"
 	"github.com/pitabwire/frame/v3/datastore"
@@ -1083,5 +1085,90 @@ func (pts *ProfileTestSuite) Test_profileBusiness_GetPropertyHistory() {
 		// Most recent first
 		require.Equal(t, "Second", history[0].Value)
 		require.Equal(t, "First", history[1].Value)
+	})
+}
+
+func (pts *ProfileTestSuite) Test_profileBusiness_CompanyProfile() {
+	t := pts.T()
+	pts.WithTestDependancies(t, func(t *testing.T, dep *definition.DependencyOption) {
+		ctx, svc := pts.CreateService(t, dep)
+		pb, _ := pts.getProfileBusiness(ctx, svc)
+
+		initial := data.JSONMap{
+			"au_name":       "Acme Dairies",
+			"au_avater_uri": "https://cdn.example.com/acme.png",
+			"description":   "A dairy co-operative in Nakuru.",
+			"website":       "https://acme.example",
+			"industry":      "Dairy",
+			"country":       "KE",
+			"city":          "Nakuru",
+			"external_ref":  "opportunities-ats:company:test-acme",
+		}
+		created, err := pb.CreateProfile(ctx, &profilev1.CreateRequest{
+			Type:       profilev1.ProfileType_INSTITUTION,
+			Properties: initial.ToProtoStruct(),
+		})
+		require.NoError(t, err)
+		require.Equal(t, profilev1.ProfileType_INSTITUTION, created.GetType())
+		require.Empty(t, created.GetContacts(), "a company profile needs no contact")
+		require.Equal(t, "Acme Dairies", created.GetProperties().AsMap()["au_name"])
+
+		// Creating again with the same external reference reuses the profile.
+		replay := data.JSONMap{
+			"au_name":      "Acme Dairies Renamed",
+			"external_ref": "opportunities-ats:company:test-acme",
+		}
+		again, err := pb.CreateProfile(ctx, &profilev1.CreateRequest{
+			Type:       profilev1.ProfileType_INSTITUTION,
+			Properties: replay.ToProtoStruct(),
+		})
+		require.NoError(t, err)
+		require.Equal(t, created.GetId(), again.GetId())
+		require.Equal(t, "Acme Dairies", again.GetProperties().AsMap()["au_name"],
+			"a replayed create returns the existing profile, not an overwrite")
+
+		// A partial update keeps the properties the profile was created with.
+		patch := data.JSONMap{"description": "A farmer-owned dairy co-operative."}
+		updated, err := pb.UpdateProfile(ctx, &profilev1.UpdateRequest{
+			Id:         created.GetId(),
+			Properties: patch.ToProtoStruct(),
+		})
+		require.NoError(t, err)
+		props := updated.GetProperties().AsMap()
+		require.Equal(t, "Acme Dairies", props["au_name"])
+		require.Equal(t, "https://cdn.example.com/acme.png", props["au_avater_uri"])
+		require.Equal(t, "A farmer-owned dairy co-operative.", props["description"])
+		require.Equal(t, "https://acme.example", props["website"])
+		require.Equal(t, "opportunities-ats:company:test-acme", props["external_ref"])
+		persisted, err := pb.GetByID(ctx, created.GetId())
+		require.NoError(t, err)
+		require.Equal(t, "A farmer-owned dairy co-operative.", persisted.GetProperties().AsMap()["description"])
+
+		// external_ref is immutable after creation.
+		badRef := data.JSONMap{"external_ref": "opportunities-ats:company:another"}
+		_, err = pb.UpdateProfile(ctx, &profilev1.UpdateRequest{
+			Id:         created.GetId(),
+			Properties: badRef.ToProtoStruct(),
+		})
+		require.Error(t, err)
+		require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(err))
+
+		// Invalid company fields are refused.
+		for name, bad := range map[string]data.JSONMap{
+			"http logo":       {"au_avater_uri": "http://cdn.example.com/acme.png"},
+			"invalid website": {"website": "not a url"},
+			"long city":       {"city": strings.Repeat("x", 101)},
+			"bad country":     {"country": "KEN"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				badProps := bad
+				_, uerr := pb.UpdateProfile(ctx, &profilev1.UpdateRequest{
+					Id:         created.GetId(),
+					Properties: badProps.ToProtoStruct(),
+				})
+				require.Error(t, uerr)
+				require.Equal(t, connect.CodeInvalidArgument, connect.CodeOf(uerr))
+			})
+		}
 	})
 }
