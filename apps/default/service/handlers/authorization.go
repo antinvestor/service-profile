@@ -204,8 +204,17 @@ const msgContactRegistered = "the contact is already registered"
 // platform has never seen: an existing contact, linked or not, is never
 // claimed by a profile a person creates, and the profile holding it is not
 // disclosed. Platform services keep the lookup behaviour sign-up relies on.
-func (ps *ProfileServer) authorizeProfileCreate(ctx context.Context, detail string) error {
-	if business.IsPlatformService(ctx) || strings.TrimSpace(detail) == "" {
+func (ps *ProfileServer) authorizeProfileCreate(
+	ctx context.Context, profileType profilev1.ProfileType, detail string,
+) error {
+	if business.IsPlatformService(ctx) {
+		return nil
+	}
+	if strings.TrimSpace(detail) == "" {
+		if profileType == profilev1.ProfileType_INSTITUTION {
+			return connect.NewError(connect.CodePermissionDenied,
+				"company profiles are created by platform services")
+		}
 		return nil
 	}
 	lookupCtx := business.OwnerLookupContext(ctx)

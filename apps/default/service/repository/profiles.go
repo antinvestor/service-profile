@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"time"
 
@@ -67,6 +68,22 @@ func (pr *profileRepository) GetByHandle(ctx context.Context, handle string) (*m
 	profile := &models.Profile{}
 	err := pr.Pool().DB(unscopedCtx, true).Preload(clause.Associations).First(profile, "handle = ?", handle).Error
 	return profile, err
+}
+
+// GetByExternalRef finds a live profile by its caller-owned external_ref.
+func (pr *profileRepository) GetByExternalRef(ctx context.Context, ref string) (*models.Profile, error) {
+	unscopedCtx := security.SkipTenancyChecksOnClaims(ctx)
+	profile := &models.Profile{}
+	err := pr.Pool().DB(unscopedCtx, true).Preload(clause.Associations).
+		Where("properties->>'external_ref' = ? AND deleted_at IS NULL", ref).
+		First(profile).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil //nolint:nilnil // absence of a profile with this external ref is not an error
+	}
+	if err != nil {
+		return nil, err
+	}
+	return profile, nil
 }
 
 func (pr *profileRepository) HandleTaken(ctx context.Context, handle string) (bool, error) {

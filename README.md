@@ -39,6 +39,14 @@ only). The service publishes `profile.account_created` and
 
 The `jurisdiction` profile property takes an ISO 3166-1 alpha-2 code.
 
+## Company profiles
+
+Institution profiles hold company brand details (name, logo, description,
+website, industry, location) under the same `au_name` / `au_avater_uri` keys
+as people, plus `description`, `website`, `industry`, `country` and `city`.
+Platform services can create a contactless institution profile and make it
+idempotent with `external_ref`. See [docs/COMPANY_PROFILES.md](docs/COMPANY_PROFILES.md).
+
 For configuration and key setup, see
 [docs/PROFILE_ACCOUNTS.md](docs/PROFILE_ACCOUNTS.md).
 

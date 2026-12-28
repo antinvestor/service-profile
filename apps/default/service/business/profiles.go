@@ -10,6 +10,7 @@ import (
 
 	profilev1 "buf.build/gen/go/antinvestor/profile/protocolbuffers/go/profile/v1"
 	"connectrpc.com/connect/v2"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pitabwire/frame/v3"
 	"github.com/pitabwire/frame/v3/data"
 	frevents "github.com/pitabwire/frame/v3/events"
@@ -422,6 +423,14 @@ func (pb *profileBusiness) UpdateProfileProperties(
 	if err = pb.validateProperties(ctx, properties); err != nil {
 		return nil, err
 	}
+	if err = rejectExternalRefChange(profile, properties); err != nil {
+		return nil, err
+	}
+	if models.ProfileTypeIDToEnum(profile.ProfileType.UID) == profilev1.ProfileType_INSTITUTION {
+		if err = pb.validateInstitutionProperties(ctx, properties); err != nil {
+			return nil, err
+		}
+	}
 	if !cmds.empty() {
 		if err = pb.applyReservedCommands(ctx, profile, cmds); err != nil {
 			return nil, err
@@ -461,8 +470,28 @@ func (pb *profileBusiness) UpdateProfileProperties(
 	return pb.ToAPI(ctx, profile)
 }
 
-// rebuildGlobalProperties rebuilds the profile's JSONB properties cache
-// from the latest global ledger entries.
+// rejectExternalRefChange enforces that external_ref is the caller's
+// idempotency key from creation and never changes. A patch repeating the
+// stored value is dropped (no ledger churn); any other value is refused.
+func rejectExternalRefChange(profile *models.Profile, properties data.JSONMap) error {
+	raw, ok := properties[PropertyExternalRef]
+	if !ok {
+		return nil
+	}
+	current, _ := profile.Properties[PropertyExternalRef].(string)
+	next, _ := raw.(string)
+	if strings.TrimSpace(next) != strings.TrimSpace(current) {
+		return connect.NewError(connect.CodeInvalidArgument, "external_ref cannot be changed")
+	}
+	delete(properties, PropertyExternalRef)
+	return nil
+}
+
+// rebuildGlobalProperties refreshes the profile's JSONB properties cache:
+// the values the profile was created with, overlaid by the latest global
+// ledger entries. The ledger records changes after creation (it is the
+// history BackfillLinkSources and Reclaim read), so properties set at
+// creation and never changed stay in the cache.
 func (pb *profileBusiness) rebuildGlobalProperties(ctx context.Context, profile *models.Profile) error {
 	latestEntries, err := pb.propertyEntryRepo.LatestGlobalByProfile(ctx, profile.GetID())
 	if err != nil {
@@ -470,6 +499,9 @@ func (pb *profileBusiness) rebuildGlobalProperties(ctx context.Context, profile 
 	}
 
 	newProps := data.JSONMap{}
+	for k, v := range profile.Properties {
+		newProps[k] = v
+	}
 	for _, e := range latestEntries {
 		newProps[e.Key] = e.Value
 	}
@@ -570,43 +602,177 @@ func (pb *profileBusiness) lookupContactByDetail(
 func (pb *profileBusiness) CreateProfile(
 	ctx context.Context,
 	request *profilev1.CreateRequest) (*profilev1.ProfileObject, error) {
-	contactDetail := strings.TrimSpace(request.GetContact())
-
-	if contactDetail == "" {
-		return nil, connect.NewError(
-			connect.CodeInvalidArgument,
-			"contact details are invalid",
-		)
-	}
-
-	p := models.Profile{}
-
-	p.Properties = request.GetProperties().AsMap()
-	if err := pb.validateProperties(ctx, p.Properties); err != nil {
-		return nil, err
-	}
-
-	contact, lookupErr := pb.lookupContactByDetail(ctx, contactDetail)
-	if lookupErr != nil && !errors.Is(lookupErr, ErrContactNotFound) {
-		return nil, lookupErr
-	}
-
-	if contact != nil && contact.ProfileID != "" {
-		return pb.GetByID(ctx, contact.ProfileID)
-	}
-
-	account, err := pb.createProfileRow(ctx, &p, request.GetType())
+	p, contactDetail, contactlessAllowed, err := pb.newProfileFromRequest(ctx, request)
 	if err != nil {
 		return nil, err
 	}
 
-	if contact == nil {
-		contact, err = pb.contactBusiness.CreateContact(ctx, contactDetail, data.JSONMap{})
+	// A caller-supplied external_ref makes creation idempotent: retrying
+	// after a lost response returns the profile created the first time.
+	externalRef, _ := p.Properties[PropertyExternalRef].(string)
+	existing, err := pb.existingExternalRefProfile(ctx, externalRef, request.GetType())
+	if err != nil || existing != nil {
+		return existing, err
+	}
+
+	// Look up an existing contact by email/phone or by contact id (sign-in
+	// creates a profile from an unlinked contact id). A platform service
+	// creating an institution may pass a non-address reference instead; it
+	// is not an address to attach, so the company profile has no contact.
+	contact, linked, err := pb.resolveCreateContact(ctx, contactDetail)
+	if err != nil {
+		return nil, err
+	}
+	if linked != nil {
+		return linked, nil
+	}
+	contactless, err := pb.resolveContactless(ctx, contactDetail, contact, contactlessAllowed)
+	if err != nil {
+		return nil, err
+	}
+
+	account, err := pb.createProfileRow(ctx, p, request.GetType())
+	if err != nil {
+		winner, winnerErr := pb.externalRefConflictWinner(ctx, err, externalRef, request.GetType())
+		if winnerErr != nil || winner != nil {
+			return winner, winnerErr
+		}
+		return nil, err
+	}
+
+	if !contactless {
+		contact, err = pb.ensureCreatedContact(ctx, p, contact, contactDetail)
 		if err != nil {
 			return nil, err
 		}
 	}
 
+	if account != nil && !pb.accountBusiness.Visible(ctx, p.GetID()) {
+		account = nil
+	}
+	return pb.profileFromCreated(p, contact, account)
+}
+
+// newProfileFromRequest builds and validates the profile row for a Create
+// request. Institution (company) profiles are created by platform services
+// and need no contact of their own. The CreateRequest.contact field is
+// required by the wire contract (min length 3), so a platform service
+// creating a company may send a non-contact reference there (or leave it
+// empty on direct internal calls). A person or bot still needs a real
+// contact.
+func (pb *profileBusiness) newProfileFromRequest(
+	ctx context.Context, request *profilev1.CreateRequest,
+) (*models.Profile, string, bool, error) {
+	contactDetail := strings.TrimSpace(request.GetContact())
+	isInstitution := request.GetType() == profilev1.ProfileType_INSTITUTION
+	contactlessAllowed := isInstitution && (IsPlatformService(ctx) || security.ClaimsFromContext(ctx) == nil)
+	if contactDetail == "" && !contactlessAllowed {
+		return nil, "", false, connect.NewError(connect.CodeInvalidArgument, "contact details are invalid")
+	}
+
+	p := models.Profile{}
+	p.Properties = request.GetProperties().AsMap()
+	if p.Properties == nil {
+		p.Properties = data.JSONMap{}
+	}
+	if err := pb.validateProperties(ctx, p.Properties); err != nil {
+		return nil, "", false, err
+	}
+	if isInstitution {
+		if err := pb.validateInstitutionProperties(ctx, p.Properties); err != nil {
+			return nil, "", false, err
+		}
+	}
+	return &p, contactDetail, contactlessAllowed, nil
+}
+
+// existingExternalRefProfile returns the already-created profile holding
+// externalRef, if any, refusing a ref used by a profile of another type.
+func (pb *profileBusiness) existingExternalRefProfile(
+	ctx context.Context, externalRef string, want profilev1.ProfileType,
+) (*profilev1.ProfileObject, error) {
+	if externalRef == "" {
+		return nil, nil //nolint:nilnil // no external ref means nothing to look up
+	}
+	existing, err := pb.profileRepo.GetByExternalRef(ctx, externalRef)
+	if err != nil {
+		return nil, data.ErrorConvertToAPI(err)
+	}
+	if existing == nil {
+		return nil, nil //nolint:nilnil // no profile with this external ref yet
+	}
+	if models.ProfileTypeIDToEnum(existing.ProfileType.UID) != want {
+		return nil, connect.NewError(connect.CodeAlreadyExists, "external_ref is already in use")
+	}
+	return pb.ToAPI(ctx, existing)
+}
+
+// externalRefConflictWinner reads the winning profile when creation lost an
+// external_ref race; it returns (nil, nil) for any other creation error.
+func (pb *profileBusiness) externalRefConflictWinner(
+	ctx context.Context, createErr error, externalRef string, want profilev1.ProfileType,
+) (*profilev1.ProfileObject, error) {
+	if externalRef == "" || !errors.Is(createErr, errExternalRefConflict) {
+		return nil, nil //nolint:nilnil // not an external_ref conflict
+	}
+	return pb.existingExternalRefProfile(ctx, externalRef, want)
+}
+
+// resolveCreateContact finds an existing contact matching contactDetail, or
+// the profile it already belongs to (sign-in links a new profile to one).
+func (pb *profileBusiness) resolveCreateContact(
+	ctx context.Context, contactDetail string,
+) (*models.Contact, *profilev1.ProfileObject, error) {
+	if contactDetail == "" {
+		return nil, nil, nil
+	}
+	contact, err := pb.lookupContactByDetail(ctx, contactDetail)
+	if err != nil && !errors.Is(err, ErrContactNotFound) {
+		return nil, nil, err
+	}
+	if contact != nil && contact.ProfileID != "" {
+		linked, getErr := pb.GetByID(ctx, contact.ProfileID)
+		if getErr != nil {
+			return nil, nil, getErr
+		}
+		return nil, linked, nil
+	}
+	return contact, nil, nil
+}
+
+// resolveContactless decides whether creation attaches no contact: a
+// contactless profile for an allowed institution, or a lookup detail that is
+// not a contact address. A person's invalid contact is refused.
+func (pb *profileBusiness) resolveContactless(
+	ctx context.Context, contactDetail string, contact *models.Contact, allowed bool,
+) (bool, error) {
+	if contactDetail == "" {
+		return true, nil
+	}
+	if contact != nil {
+		return false, nil
+	}
+	if _, typeErr := ContactTypeFromDetail(ctx, contactDetail); typeErr == nil {
+		return false, nil
+	}
+	if allowed {
+		return true, nil
+	}
+	return false, connect.NewError(connect.CodeInvalidArgument, "contact details are invalid")
+}
+
+// ensureCreatedContact creates the contact when it did not exist and attaches
+// it to the profile created in this request.
+func (pb *profileBusiness) ensureCreatedContact(
+	ctx context.Context, p *models.Profile, contact *models.Contact, contactDetail string,
+) (*models.Contact, error) {
+	if contact == nil {
+		var err error
+		contact, err = pb.contactBusiness.CreateContact(ctx, contactDetail, data.JSONMap{})
+		if err != nil {
+			return nil, err
+		}
+	}
 	// Link the contact to the new profile in-memory and persist just the FK,
 	// then build the response from the objects we already hold. Both the
 	// profile and contact were written earlier in THIS request's
@@ -614,15 +780,7 @@ func (pb *profileBusiness) CreateProfile(
 	// that cannot see those uncommitted rows, so it returned "record not
 	// found" and rolled the whole creation back. Avoiding read-backs lets
 	// the transaction commit.
-	contact, err = pb.attachCreatedContact(ctx, contact, p.GetID())
-	if err != nil {
-		return nil, err
-	}
-
-	if account != nil && !pb.accountBusiness.Visible(ctx, p.GetID()) {
-		account = nil
-	}
-	return pb.profileFromCreated(&p, contact, account)
+	return pb.attachCreatedContact(ctx, contact, p.GetID())
 }
 
 // createProfileRow writes a new profile of the given type, with a person's
@@ -663,9 +821,24 @@ func (pb *profileBusiness) createProfileRow(
 		return facts
 	})
 	if createErr != nil {
+		if isExternalRefConflict(createErr) {
+			return nil, errExternalRefConflict
+		}
 		return nil, data.ErrorConvertToAPI(createErr)
 	}
 	return account, nil
+}
+
+// errExternalRefConflict is returned by createProfileRow when the unique
+// external_ref index lost a creation race; CreateProfile then reads the
+// winner and returns it.
+var errExternalRefConflict = errors.New("profile external_ref already exists")
+
+const profileExternalRefIndex = "uq_profiles_external_ref"
+
+func isExternalRefConflict(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation && pgErr.ConstraintName == profileExternalRefIndex
 }
 
 // attachCreatedContact links the contact to the profile just created, when
