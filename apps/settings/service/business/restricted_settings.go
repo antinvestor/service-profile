@@ -53,6 +53,9 @@ func SensitiveSettings() []SettingMatch {
 		{Module: "WhatsApp"},
 		{Module: "Africastalking"},
 		{Module: "Email SMTP"},
+		// Mailbox Service credentials: per-connection OAuth tokens/IMAP
+		// passwords and provider OAuth app client secrets (service-mailbox).
+		{Module: "mailbox"},
 		// Channel credentials saved by the admin's partition wizard
 		// (service-notification ui/lib/src/admin/notification_channel_step.dart).
 		{Module: "notification", Object: "smtp_password"},
